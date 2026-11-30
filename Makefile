@@ -1,12 +1,14 @@
 CXX      := g++
 PACKAGES := sdl2 opus
 OPENCV   := core dnn freetype highgui imgcodecs imgproc videoio
-# O OpenCV do MSYS2 nao instala o opencv4.pc; nesse caso os caminhos sao montados a mao.
+# Sem um opencv4.pc utilizavel (MSYS2 nao instala; o do Homebrew pode exigir pacotes ausentes), os caminhos
+# sao montados a partir da pasta onde o SDL2 esta instalado, que ja vem no formato que o compilador entende.
 ifeq ($(shell pkg-config --exists opencv4 && echo sim),sim)
     PACKAGES += opencv4
 else
-    CXXFLAGS_OPENCV := -I$(MINGW_PREFIX)/include/opencv4
-    LDLIBS_OPENCV   := $(addprefix -lopencv_,$(OPENCV))
+    PREFIX          := $(shell pkg-config --variable=prefix sdl2)
+    CXXFLAGS_OPENCV := -I$(PREFIX)/include/opencv4
+    LDLIBS_OPENCV   := -L$(PREFIX)/lib $(addprefix -lopencv_,$(OPENCV))
 endif
 CXXFLAGS := -std=c++17 -O2 -Wall -Wextra -Isrc $(shell pkg-config --cflags $(PACKAGES)) $(CXXFLAGS_OPENCV)
 LDLIBS   := $(shell pkg-config --libs $(PACKAGES)) $(LDLIBS_OPENCV)
