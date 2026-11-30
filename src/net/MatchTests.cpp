@@ -510,8 +510,11 @@ void testSnapshotFlow(TestRun& t) {
     double maxJump = 0, error = 1e9, previousClock = 0;
     glm::vec3 previous(0);
     bool seenHost = false;
-    int measured = 0;
     for (int frame = 0; frame < 120; frame++) {
+        // Este teste anda no ritmo real, um quadro por 1/60 s. Sem isso o tempo de jogo corre ~30x mais
+        // rapido que o relogio, e 3 ms de atraso do UDP numa maquina carregada (CI do macOS) viram 100 ms
+        // de jogo: o cliente esgota o atraso de interpolacao, extrapola e salta quando o pacote chega.
+        const auto frameEnd = std::chrono::steady_clock::now() + std::chrono::duration<double>(kDt);
         const double time = room.host.authority->clock();
         room.host.authority->publishLocalPlayer(stateAt(0, circleAt(time), circleVelocity(time)));
         a.authority->publishLocalPlayer(stateAt(1, {100, 40, 100}, {0, 0, 0}));
@@ -519,16 +522,12 @@ void testSnapshotFlow(TestRun& t) {
         for (auto& npc : npcs) npc.position.z += 0.3f;
         room.host.authority->setNpcs(npcs);
         room.step();
+        std::this_thread::sleep_until(frameEnd);
         for (const PlayerPublicState& p : a.authority->players()) {
             if (p.id != 0) continue;
-            // O host anda ate 33 m/s. O desconto usa o tempo que passou de verdade no relogio do cliente,
-            // nao 1/60 s fixo. Quadros em que a maquina travou (CI do macOS chega a parar o processo por
-            // dezenas de ms) ficam de fora: ali os pacotes atrasam juntos e a correcao e esperada.
+            // O host anda ate 33 m/s; o desconto usa o tempo de jogo que passou no cliente.
             const double elapsed = a.authority->clock() - previousClock;
-            if (seenHost && elapsed <= 0.05) {
-                maxJump = std::max<double>(maxJump, glm::length(p.position - previous) - 33.0 * std::max(elapsed, 1.0 / 60.0));
-                measured++;
-            }
+            if (seenHost) maxJump = std::max<double>(maxJump, glm::length(p.position - previous) - 33.0 * std::max(elapsed, 1.0 / 60.0));
             previous = p.position;
             previousClock = a.authority->clock();
             seenHost = true;
@@ -543,7 +542,7 @@ void testSnapshotFlow(TestRun& t) {
                                                               findPlayer(2) != seenByA.end());
     t.check("snapshot: leva passaro, carga, modo e ninho", findPlayer(2) != seenByA.end() && findPlayer(2)->birdSeed == 1236u &&
             findPlayer(2)->carried == 2 && findPlayer(2)->mode == FlightMode::Flap && findPlayer(2)->nestLevel == 3);
-    t.check("snapshot: o host aparece no cliente sem saltos", seenHost && measured >= 20 && maxJump < 0.2);
+    t.check("snapshot: o host aparece no cliente sem saltos", seenHost && maxJump < 0.2);
     t.check("snapshot: o host aparece onde estava ~100 ms antes", error < 3.0);
     const auto hostView = room.host.authority->players();
     t.check("snapshot: o host tambem ve os clientes", hostView.size() == 3);
