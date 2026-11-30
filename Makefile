@@ -29,6 +29,8 @@ ifeq ($(OS),Windows_NT)
     # O windres embute o icone no exe; algumas instalacoes so trazem o nome com prefixo. Sem ele, o exe sai sem icone.
     WINDRES  := $(firstword $(shell which windres x86_64-w64-mingw32-windres 2>/dev/null))
     RES      := $(if $(WINDRES),build/birds.res)
+    # O windres do MSYS2 procura um pre-processador com prefixo (x86_64-w64-mingw32-gcc) que nao existe la.
+    PREPROCESSOR := $(patsubst %g++,%gcc,$(CXX))
     # Por padrao o console fica aberto para ver a saida dos testes; "make GUI=1" gera o exe do instalador, sem console.
     LDLIBS   += -lopengl32 -lws2_32 -liphlpapi $(if $(GUI),-mwindows,-mconsole)
 else ifeq ($(shell uname -s),Darwin)
@@ -47,7 +49,8 @@ $(EXE): $(OBJ) $(RES)
 
 build/birds.res: packaging/windows/birds.rc packaging/windows/birds.ico
 	@mkdir -p build
-	$(WINDRES) -I packaging/windows $< -O coff -o $@
+	$(WINDRES) --preprocessor=$(PREPROCESSOR) --preprocessor-arg=-E --preprocessor-arg=-xc --preprocessor-arg=-DRC_INVOKED \
+		-I packaging/windows $< -O coff -o $@
 
 build/%.o: src/%.cpp
 	@mkdir -p $(dir $@)

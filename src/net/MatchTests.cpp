@@ -694,10 +694,18 @@ void testSimulatedMatch(TestRun& t) {
         guest.step(kDt);
         std::this_thread::sleep_for(300us);
     }
-    for (int frame = 0; frame < 20; frame++) {
+    const auto hostSeesPerched = [&] {
+        for (const PlayerPublicState& p : host.authority().players())
+            if (p.id == 1) return glm::length(p.position - nest.perch) < 1.0f && p.carried == 0 &&
+                                  p.birdSeed == guest.session().profile()->birdSeed();
+        return false;
+    };
+    // Espera a ultima posicao do cliente chegar ao host. Em maquina lenta (CI do macOS) isso leva mais
+    // que os 6 ms de antes; o limite de 300 quadros so evita travar se o estado nunca chegar.
+    for (int frame = 0; frame < 300 && (frame < 20 || !hostSeesPerched()); frame++) {
         room.host.authority->update(kDt);
         client.authority->update(kDt);
-        std::this_thread::sleep_for(300us);
+        std::this_thread::sleep_for(frame < 20 ? 300us : 2ms);
         host.step(kDt);
         guest.step(kDt);
     }
@@ -715,12 +723,7 @@ void testSimulatedMatch(TestRun& t) {
     bool sameField = true;
     for (CashewId id = 0; id < spots.size(); id++) sameField = sameField && host.field().isActive(id) == guest.field().isActive(id);
     t.check("partida: os cajus ficam iguais nos dois computadores", sameField && !host.field().isActive(0));
-    t.check("partida: o host ve o cliente pousado no proprio ninho", [&] {
-        for (const PlayerPublicState& p : host.authority().players())
-            if (p.id == 1) return glm::length(p.position - nest.perch) < 1.0f && p.carried == 0 &&
-                                  p.birdSeed == guest.session().profile()->birdSeed();
-        return false;
-    }());
+    t.check("partida: o host ve o cliente pousado no proprio ninho", hostSeesPerched());
     t.check("partida: o ninho do cliente nao e o do host", host.session().nest().tree != guest.session().nest().tree);
 }
 

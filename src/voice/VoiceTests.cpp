@@ -13,6 +13,7 @@
 #include "voice/VoiceMixer.h"
 #include <algorithm>
 #include <chrono>
+#include <cstdio>
 #include <cmath>
 #include <complex>
 #include <iomanip>
@@ -663,6 +664,12 @@ void testAudioThread(TestRun& run) {
         VoiceChat chat;
         const bool started = chat.start();
         chat.attach(&link, 0);
+        // Linha de base: o mesmo laco so com o sleep. Em VMs de CI (macOS) um sleep de 3 ms pode durar
+        // bem mais, entao a comparacao e com esta maquina, nao com um numero fixo.
+        int baseline = 0;
+        for (const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(400);
+             std::chrono::steady_clock::now() < end; baseline++)
+            std::this_thread::sleep_for(std::chrono::milliseconds(3));
         const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(400);
         int updates = 0;
         while (std::chrono::steady_clock::now() < until) {
@@ -672,9 +679,9 @@ void testAudioThread(TestRun& run) {
             std::this_thread::sleep_for(std::chrono::milliseconds(3));
         }
         run.check("Voz: a thread de audio liga com o dispositivo", !started || chat.threaded());
-        // 20 quadros em 400 ms ja e 50 FPS: prova que o audio nao trava a thread principal, com folga
-        // para maquinas lentas (runners de CI) em que cada sleep de 3 ms passa de 8 ms.
-        run.check("Voz: a thread principal segue livre com a thread de audio", updates > 20);
+        // Com a thread de audio, a principal precisa manter pelo menos metade do ritmo da linha de base.
+        std::printf("       quadros em 400 ms: %d com audio, %d so com sleep\n", updates, baseline);
+        run.check("Voz: a thread principal segue livre com a thread de audio", updates * 2 >= baseline && updates > 0);
     }
     run.check("Voz: a thread de audio encerra junto com a voz", true);
     if (saved.empty()) SDL_setenv("SDL_AUDIODRIVER", "", 1);
