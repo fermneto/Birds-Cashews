@@ -23,7 +23,7 @@ jobs:
       run:
         shell: msys2 {0}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: msys2/setup-msys2@v2
         with:
           msystem: UCRT64
@@ -64,7 +64,7 @@ jobs:
   linux:
     runs-on: ubuntu-22.04   # glibc mais antiga: o AppImage roda nas distribuicoes mais novas tambem.
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Instalar dependencias
         run: |
           sudo apt-get update
@@ -94,9 +94,9 @@ jobs:
           path: dist/*.AppImage
 
   macos:
-    runs-on: macos-14   # Apple Silicon
+    runs-on: macos-15   # Apple Silicon
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Instalar dependencias
         run: brew install pkg-config opencv sdl2 opus glm dylibbundler
       - name: Compilar e testar

@@ -1,7 +1,15 @@
 CXX      := g++
-PACKAGES := opencv4 sdl2 opus
-CXXFLAGS := -std=c++17 -O2 -Wall -Wextra -Isrc $(shell pkg-config --cflags $(PACKAGES))
-LDLIBS   := $(shell pkg-config --libs $(PACKAGES))
+PACKAGES := sdl2 opus
+OPENCV   := core dnn freetype highgui imgcodecs imgproc videoio
+# O OpenCV do MSYS2 nao instala o opencv4.pc; nesse caso os caminhos sao montados a mao.
+ifeq ($(shell pkg-config --exists opencv4 && echo sim),sim)
+    PACKAGES += opencv4
+else
+    CXXFLAGS_OPENCV := -I$(MINGW_PREFIX)/include/opencv4
+    LDLIBS_OPENCV   := $(addprefix -lopencv_,$(OPENCV))
+endif
+CXXFLAGS := -std=c++17 -O2 -Wall -Wextra -Isrc $(shell pkg-config --cflags $(PACKAGES)) $(CXXFLAGS_OPENCV)
+LDLIBS   := $(shell pkg-config --libs $(PACKAGES)) $(LDLIBS_OPENCV)
 EXE      := birds
 
 # Linux usa o pacote gl; Windows (MSYS2/MinGW) e macOS ligam o OpenGL e a rede de outro jeito.
