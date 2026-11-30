@@ -16,7 +16,9 @@ endif
 OPENCV := core dnn freetype highgui imgcodecs imgproc videoio
 # No OpenCV 5, boundingRect, moments e getRotationMatrix2D ficam no modulo geometry.
 OPENCV += $(if $(findstring opencv5,$(OPENCV_PC) $(OPENCV_CFLAGS)),geometry)
-CXXFLAGS := -std=c++17 -O2 -Wall -Wextra -Isrc $(shell pkg-config --cflags $(PACKAGES)) $(OPENCV_CFLAGS)
+# -ffp-contract=off: sem fundir a*b+c em FMA. O clang do macOS ARM faz isso por padrao, o arredondamento muda
+# e a mesma semente gera outra ilha; com isto o mundo sai identico em Linux, Windows e macOS (teste "mundo procedural").
+CXXFLAGS := -std=c++17 -O2 -ffp-contract=off -Wall -Wextra -Isrc $(shell pkg-config --cflags $(PACKAGES)) $(OPENCV_CFLAGS)
 LDLIBS   := $(shell pkg-config --libs $(PACKAGES)) $(OPENCV_LIBDIR) $(addprefix -lopencv_,$(OPENCV))
 EXE      := birds
 
@@ -24,7 +26,9 @@ EXE      := birds
 ifeq ($(OS),Windows_NT)
     EXE      := birds.exe
     CXXFLAGS += -D_USE_MATH_DEFINES
-    RES      := build/birds.res
+    # O windres embute o icone no exe; algumas instalacoes so trazem o nome com prefixo. Sem ele, o exe sai sem icone.
+    WINDRES  := $(firstword $(shell which windres x86_64-w64-mingw32-windres 2>/dev/null))
+    RES      := $(if $(WINDRES),build/birds.res)
     # Por padrao o console fica aberto para ver a saida dos testes; "make GUI=1" gera o exe do instalador, sem console.
     LDLIBS   += -lopengl32 -lws2_32 -liphlpapi $(if $(GUI),-mwindows,-mconsole)
 else ifeq ($(shell uname -s),Darwin)
@@ -43,7 +47,7 @@ $(EXE): $(OBJ) $(RES)
 
 build/birds.res: packaging/windows/birds.rc packaging/windows/birds.ico
 	@mkdir -p build
-	windres -I packaging/windows $< -O coff -o $@
+	$(WINDRES) -I packaging/windows $< -O coff -o $@
 
 build/%.o: src/%.cpp
 	@mkdir -p $(dir $@)

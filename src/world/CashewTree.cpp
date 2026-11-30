@@ -49,7 +49,9 @@ CashewTree::CashewTree(glm::vec3 base, Rng& rng)
 }
 
 void CashewTree::growTrunk(Rng& rng) {
-    const glm::vec3 lean(rng.range(-0.08f, 0.08f), 0, rng.range(-0.08f, 0.08f));
+    // Um sorteio por declaracao, na ordem do GCC (z, depois x): o C++ nao define a ordem dos argumentos.
+    const float leanZ = rng.range(-0.08f, 0.08f), leanX = rng.range(-0.08f, 0.08f);
+    const glm::vec3 lean(leanX, 0, leanZ);
     trunk_ = {base_ - glm::vec3(0, 6, 0)};
     for (float t : {0.14f, 0.28f, 0.44f}) trunk_.push_back(base_ + (glm::vec3(0, 1, 0) + lean * t) * (height_ * t));
     crown_ = trunk_.back();

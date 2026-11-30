@@ -64,13 +64,21 @@ Palette makePalette(Rng& rng) {
         case 4: hues = {hue, hue + 0.09f, hue + 0.5f}; break;
         default: hues = {hue, hue + 0.5f, hue + 0.33f}; break;
     }
-    const auto vivid = [&](float h) { return hsv(h, rng.range(0.78f, 1.0f), rng.range(0.80f, 1.0f)); };
+// A ordem em que o C++ avalia os argumentos de uma chamada nao e definida: o GCC vai da direita para a
+// esquerda e o clang (macOS) da esquerda para a direita. Cada sorteio fica numa linha propria, na ordem
+// que o GCC sempre usou, para o mesmo passaro sair igual em qualquer compilador.
+    const auto shade = [&](float h, float lowS, float highS, float lowV, float highV) {
+        const float value = rng.range(lowV, highV);
+        const float saturation = rng.range(lowS, highS);
+        return hsv(h, saturation, value);
+    };
+    const auto vivid = [&](float h) { return shade(h, 0.78f, 1.0f, 0.80f, 1.0f); };
     std::array<glm::vec3, 5> slot{};   // Principal, segunda, terceira, escuro e claro.
     slot[0] = vivid(hues[0]);
     slot[1] = vivid(hues[1]);
     slot[2] = vivid(hues[2]);
-    slot[3] = hsv(hues[1], rng.range(0.30f, 0.60f), rng.range(0.10f, 0.18f));
-    slot[4] = hsv(hues[2], rng.range(0.04f, 0.12f), rng.range(0.93f, 1.0f));
+    slot[3] = shade(hues[1], 0.30f, 0.60f, 0.10f, 0.18f);
+    slot[4] = shade(hues[2], 0.04f, 0.12f, 0.93f, 1.0f);
     if (scheme == 5) {
         const bool black = rng.unit() < 0.5f;
         slot[2] = slot[0];
