@@ -38,8 +38,9 @@ jobs:
             mingw-w64-ucrt-x86_64-glm
       - name: Compilar e testar
         run: |
-          which windres x86_64-w64-mingw32-windres || true
           make -j4
+          # No MSYS2, codigo 127 ao abrir o exe significa DLL ausente: lista quais antes de rodar.
+          echo "DLLs ausentes:"; ldd birds.exe | grep -iE "not found|\?\?\?" || echo "nenhuma"
           ./birds.exe --selftest
       - name: Montar a pasta do jogo
         run: |
