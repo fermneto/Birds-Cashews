@@ -366,6 +366,9 @@ std::vector<RoomInfo> UdpSession::discoverRooms() {
     if (now - state_->lastDiscovery >= kDiscoveryRefresh) {
         state_->lastDiscovery = now;
         sendPacket(state_->socket, addressOf(INADDR_BROADCAST, state_->port), {Kind::Discover});
+        // A lista de redes muda pouco, mas o Wi-Fi pode conectar com o jogo aberto; ler de novo e barato.
+        for (const uint32_t broadcast : sock::broadcastAddresses())
+            sendPacket(state_->socket, addressOf(ntohl(broadcast), state_->port), {Kind::Discover});
         sendPacket(state_->socket, addressOf(INADDR_LOOPBACK, state_->port), {Kind::Discover});
     }
     poll();
