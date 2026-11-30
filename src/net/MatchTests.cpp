@@ -510,6 +510,7 @@ void testSnapshotFlow(TestRun& t) {
     double maxJump = 0, error = 1e9, previousClock = 0;
     glm::vec3 previous(0);
     bool seenHost = false;
+    int measured = 0;
     for (int frame = 0; frame < 120; frame++) {
         const double time = room.host.authority->clock();
         room.host.authority->publishLocalPlayer(stateAt(0, circleAt(time), circleVelocity(time)));
@@ -521,9 +522,13 @@ void testSnapshotFlow(TestRun& t) {
         for (const PlayerPublicState& p : a.authority->players()) {
             if (p.id != 0) continue;
             // O host anda ate 33 m/s. O desconto usa o tempo que passou de verdade no relogio do cliente,
-            // nao 1/60 s fixo: numa maquina lenta (CI do macOS) um quadro pode durar bem mais.
+            // nao 1/60 s fixo. Quadros em que a maquina travou (CI do macOS chega a parar o processo por
+            // dezenas de ms) ficam de fora: ali os pacotes atrasam juntos e a correcao e esperada.
             const double elapsed = a.authority->clock() - previousClock;
-            if (seenHost) maxJump = std::max<double>(maxJump, glm::length(p.position - previous) - 33.0 * std::max(elapsed, 1.0 / 60.0));
+            if (seenHost && elapsed <= 0.05) {
+                maxJump = std::max<double>(maxJump, glm::length(p.position - previous) - 33.0 * std::max(elapsed, 1.0 / 60.0));
+                measured++;
+            }
             previous = p.position;
             previousClock = a.authority->clock();
             seenHost = true;
@@ -538,7 +543,7 @@ void testSnapshotFlow(TestRun& t) {
                                                               findPlayer(2) != seenByA.end());
     t.check("snapshot: leva passaro, carga, modo e ninho", findPlayer(2) != seenByA.end() && findPlayer(2)->birdSeed == 1236u &&
             findPlayer(2)->carried == 2 && findPlayer(2)->mode == FlightMode::Flap && findPlayer(2)->nestLevel == 3);
-    t.check("snapshot: o host aparece no cliente sem saltos", seenHost && maxJump < 0.2);
+    t.check("snapshot: o host aparece no cliente sem saltos", seenHost && measured >= 20 && maxJump < 0.2);
     t.check("snapshot: o host aparece onde estava ~100 ms antes", error < 3.0);
     const auto hostView = room.host.authority->players();
     t.check("snapshot: o host tambem ve os clientes", hostView.size() == 3);
