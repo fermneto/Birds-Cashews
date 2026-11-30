@@ -1,6 +1,18 @@
 #include "vision/Camera.h"
 #include "vision/Clock.h"
 
+namespace {
+// Backend nativo de cada sistema: V4L2 no Linux, Media Foundation no Windows, AVFoundation no macOS.
+constexpr int kCaptureApi =
+#if defined(_WIN32)
+    cv::CAP_MSMF;
+#elif defined(__APPLE__)
+    cv::CAP_AVFOUNDATION;
+#else
+    cv::CAP_V4L2;
+#endif
+}
+
 Camera::Camera(int index) : index_(index) {}
 
 Camera::~Camera() { stop(); }
@@ -14,7 +26,7 @@ void Camera::configure() {
 }
 
 bool Camera::start() {
-    if (!capture_.open(index_, cv::CAP_V4L2)) return false;
+    if (!capture_.open(index_, kCaptureApi) && !capture_.open(index_, cv::CAP_ANY)) return false;
     configure();
     running_ = true;
     thread_ = std::thread(&Camera::loop, this);

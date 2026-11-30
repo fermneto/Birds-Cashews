@@ -1,4 +1,5 @@
 #include "gfx/Window.h"
+#include "gfx/GL.h"
 #include <stdexcept>
 
 Window::Window(const std::string& title, int width, int height, bool hidden) {
@@ -6,6 +7,10 @@ Window::Window(const std::string& title, int width, int height, bool hidden) {
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+#ifdef __APPLE__
+    // O macOS so entrega OpenGL 3.2+ a contextos forward-compatible.
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_FLAGS, SDL_GL_CONTEXT_FORWARD_COMPATIBLE_FLAG);
+#endif
     SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
     const Uint32 flags = SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | (hidden ? SDL_WINDOW_HIDDEN : SDL_WINDOW_SHOWN);
@@ -13,6 +18,7 @@ Window::Window(const std::string& title, int width, int height, bool hidden) {
     if (!window_) throw std::runtime_error(SDL_GetError());
     context_ = SDL_GL_CreateContext(window_);
     if (!context_) throw std::runtime_error(SDL_GetError());
+    if (!loadGlFunctions()) throw std::runtime_error("a placa de video nao oferece OpenGL 3.3");
     SDL_GL_SetSwapInterval(1);
 }
 

@@ -1,18 +1,14 @@
 #include "net/UdpSession.h"
+#include "net/Socket.h"
 #include "shared/GameTypes.h"
 #include <algorithm>
 #include <array>
-#include <arpa/inet.h>
-#include <ifaddrs.h>
 #include <charconv>
 #include <chrono>
 #include <deque>
 #include <iterator>
-#include <netinet/in.h>
 #include <random>
-#include <sys/socket.h>
 #include <thread>
-#include <unistd.h>
 #include <utility>
 
 namespace net {
@@ -123,44 +119,27 @@ bool decode(const uint8_t* bytes, size_t size, Packet& out) {
     return true;
 }
 
-void sendPacket(int socket, const sockaddr_in& address, const Packet& packet) {
+void sendPacket(sock::Handle socket, const sockaddr_in& address, const Packet& packet) {
     Bytes bytes(kSignature.begin(), kSignature.end());
     bytes.push_back(static_cast<uint8_t>(packet.kind));
     append32(bytes, packet.token);
     append32(bytes, packet.sequence);
     bytes.insert(bytes.end(), packet.payload.begin(), packet.payload.end());
-    sendto(socket, bytes.data(), bytes.size(), 0, reinterpret_cast<const sockaddr*>(&address), sizeof(address));
+    sock::sendTo(socket, bytes.data(), bytes.size(), address);
 }
 } // namespace
 
-// Verdadeiro para 127.x e para qualquer IPv4 das interfaces deste computador.
-static bool isThisMachine(uint32_t networkOrderAddress) {
-    if ((ntohl(networkOrderAddress) >> 24) == 127) return true;
-    ifaddrs* list = nullptr;
-    if (getifaddrs(&list) != 0) return false;
-    bool found = false;
-    for (const ifaddrs* item = list; item && !found; item = item->ifa_next) {
-        if (!item->ifa_addr || item->ifa_addr->sa_family != AF_INET) continue;
-        found = reinterpret_cast<const sockaddr_in*>(item->ifa_addr)->sin_addr.s_addr == networkOrderAddress;
-    }
-    freeifaddrs(list);
-    return found;
-}
-
 struct UdpSession::State {
     explicit State(uint16_t serverPort) : port(serverPort) {}
-    ~State() { if (socket >= 0) close(socket); }
+    ~State() { sock::close(socket); }
 
     bool open(uint16_t bindPort) {
-        if (socket >= 0) return true;
-        socket = ::socket(AF_INET, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
-        if (socket < 0) return false;
-        const int enable = 1;
-        const auto address = addressOf(INADDR_ANY, bindPort);
-        if (setsockopt(socket, SOL_SOCKET, SO_BROADCAST, &enable, sizeof(enable)) == 0 &&
-            bind(socket, reinterpret_cast<const sockaddr*>(&address), sizeof(address)) == 0) return true;
-        close(socket);
-        socket = -1;
+        if (socket != sock::kInvalid) return true;
+        socket = sock::openUdp();
+        if (socket == sock::kInvalid) return false;
+        if (sock::enableBroadcast(socket) && sock::bindTo(socket, addressOf(INADDR_ANY, bindPort))) return true;
+        sock::close(socket);
+        socket = sock::kInvalid;
         return false;
     }
 
@@ -196,7 +175,7 @@ struct UdpSession::State {
     void recordRoom(const sockaddr_in& from, const Packet& packet, Time now) {
         if (now - lastDiscovery >= kDiscoveryLifetime) return;
         sockaddr_in canonical = from;
-        if (isThisMachine(from.sin_addr.s_addr)) canonical.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        if (sock::isThisMachine(from.sin_addr.s_addr)) canonical.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
         const std::string address = displayAddress(canonical);
         RoomInfo room{std::string(packet.payload.begin() + 1, packet.payload.end()), address, packet.payload.front()};
         const auto existing = std::find_if(rooms.begin(), rooms.end(), [&](const DiscoveredRoom& item) {
@@ -271,7 +250,7 @@ struct UdpSession::State {
     }
 
     void poll() {
-        if (socket < 0) return;
+        if (socket == sock::kInvalid) return;
         const auto now = Clock::now();
         peers.erase(std::remove_if(peers.begin(), peers.end(), [&](const Peer& peer) {
             return now - peer.lastHeard >= peerTimeout;
@@ -288,9 +267,7 @@ struct UdpSession::State {
         std::array<uint8_t, kHeaderSize + kMaxPayload> bytes{};
         for (size_t count = 0; count < 256; ++count) {
             sockaddr_in from{};
-            socklen_t size = sizeof(from);
-            const auto length = recvfrom(socket, bytes.data(), bytes.size(), MSG_TRUNC,
-                                         reinterpret_cast<sockaddr*>(&from), &size);
+            const long length = sock::receiveFrom(socket, bytes.data(), bytes.size(), from);
             if (length < 0) break;
             Packet packet{};
             if (decode(bytes.data(), static_cast<size_t>(length), packet)) receive(from, std::move(packet), now);
@@ -313,7 +290,7 @@ struct UdpSession::State {
     JoinStatus joinStatus = JoinStatus::Idle;
     Time joinDeadline{}, nextJoinAttempt{};
     std::vector<Message> datagrams;
-    int socket = -1;
+    sock::Handle socket = sock::kInvalid;
     bool hosting = false;
     bool joining = false;
     PeerId localId = kHostPeer;
@@ -402,11 +379,11 @@ std::vector<RoomInfo> UdpSession::discoverRooms() {
 }
 
 void UdpSession::leave() {
-    if (state_->socket >= 0) {
+    if (state_->socket != sock::kInvalid) {
         for (const auto& peer : state_->peers)
             sendPacket(state_->socket, peer.address, {Kind::Leave, peer.token});
-        close(state_->socket);
-        state_->socket = -1;
+        sock::close(state_->socket);
+        state_->socket = sock::kInvalid;
     }
     state_->hosting = false;
     state_->joining = false;
@@ -444,7 +421,7 @@ bool UdpSession::sendReliable(PeerId to, const std::vector<uint8_t>& payload) {
 }
 
 bool UdpSession::sendUnreliable(PeerId to, const std::vector<uint8_t>& payload) {
-    if (payload.size() > kMaxPayload || state_->socket < 0) return false;
+    if (payload.size() > kMaxPayload || state_->socket == sock::kInvalid) return false;
     const auto found = std::find_if(state_->peers.begin(), state_->peers.end(),
                                     [to](const Peer& peer) { return peer.id == to; });
     if (found == state_->peers.end()) return false;

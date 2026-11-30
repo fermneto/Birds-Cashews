@@ -1,4 +1,6 @@
 #include "events/SkyPlaneTests.h"
+#include "shared/Platform.h"
+#include "net/Socket.h"
 #include "core/TestRun.h"
 #include "entity/PlayerBird.h"
 #include "events/SkyPlane.h"
@@ -9,9 +11,6 @@
 #include "net/ClientAuthority.h"
 #include "net/HostAuthority.h"
 #include "shared/LocalAuthority.h"
-#include <netinet/in.h>
-#include <sys/socket.h>
-#include <unistd.h>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -229,7 +228,7 @@ void testSoundAndModel(TestRun& t) {
 
 // A partida de verdade: aviso no HUD, tontura que ignora os comandos e o motivo da carga perdida.
 void testSession(TestRun& t) {
-    const std::filesystem::path dir = std::filesystem::temp_directory_path() / ("birds-aviao-" + std::to_string(::getpid()));
+    const std::filesystem::path dir = std::filesystem::temp_directory_path() / ("birds-aviao-" + std::to_string(platform::processId()));
     std::filesystem::remove_all(dir);
     {
         const World world(kWorld);
@@ -265,18 +264,7 @@ void testSession(TestRun& t) {
 
 // ---- Rede: host e um cliente em loopback ----
 
-uint16_t freePort() {
-    const int fd = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
-    sockaddr_in address{};
-    address.sin_family = AF_INET;
-    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    socklen_t size = sizeof(address);
-    uint16_t port = 0;
-    if (fd >= 0 && bind(fd, reinterpret_cast<const sockaddr*>(&address), size) == 0 &&
-        getsockname(fd, reinterpret_cast<sockaddr*>(&address), &size) == 0) port = ntohs(address.sin_port);
-    if (fd >= 0) close(fd);
-    return port;
-}
+uint16_t freePort() { return net::sock::freeLoopbackPort(); }
 
 void testOverNetwork(TestRun& t) {
     const uint16_t port = freePort();

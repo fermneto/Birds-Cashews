@@ -1,22 +1,43 @@
 CXX      := g++
-CXXFLAGS := -std=c++17 -O2 -Wall -Wextra -Isrc $(shell pkg-config --cflags opencv4 sdl2 opus)
-LDLIBS   := $(shell pkg-config --libs opencv4 sdl2 gl opus) -lpthread
+PACKAGES := opencv4 sdl2 opus
+CXXFLAGS := -std=c++17 -O2 -Wall -Wextra -Isrc $(shell pkg-config --cflags $(PACKAGES))
+LDLIBS   := $(shell pkg-config --libs $(PACKAGES))
+EXE      := birds
+
+# Linux usa o pacote gl; Windows (MSYS2/MinGW) e macOS ligam o OpenGL e a rede de outro jeito.
+ifeq ($(OS),Windows_NT)
+    EXE      := birds.exe
+    CXXFLAGS += -D_USE_MATH_DEFINES
+    RES      := build/birds.res
+    # Por padrao o console fica aberto para ver a saida dos testes; "make GUI=1" gera o exe do instalador, sem console.
+    LDLIBS   += -lopengl32 -lws2_32 -liphlpapi $(if $(GUI),-mwindows,-mconsole)
+else ifeq ($(shell uname -s),Darwin)
+    CXX      := clang++
+    LDLIBS   += -framework OpenGL -lpthread
+else
+    LDLIBS   += $(shell pkg-config --libs gl) -lpthread
+endif
+
 SRC      := $(shell find src -name '*.cpp')
 OBJ      := $(SRC:src/%.cpp=build/%.o)
 DEP      := $(OBJ:.o=.d)
 
-birds: $(OBJ)
-	$(CXX) $(OBJ) -o $@ $(LDLIBS)
+$(EXE): $(OBJ) $(RES)
+	$(CXX) $(OBJ) $(RES) -o $@ $(LDLIBS)
+
+build/birds.res: packaging/windows/birds.rc packaging/windows/birds.ico
+	@mkdir -p build
+	windres -I packaging/windows $< -O coff -o $@
 
 build/%.o: src/%.cpp
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) -MMD -MP -c $< -o $@
 
-test: birds
-	./birds --selftest
+test: $(EXE)
+	./$(EXE) --selftest
 
 clean:
-	rm -rf build birds
+	rm -rf build birds birds.exe
 
 -include $(DEP)
 

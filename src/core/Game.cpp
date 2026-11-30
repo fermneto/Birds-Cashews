@@ -14,6 +14,7 @@
 #include "ui/FakeNetSession.h"
 #include "ui/UiShowcase.h"
 #include "ui/UiAssets.h"
+#include "shared/Platform.h"
 #include "vision/Clock.h"
 #include "vision/VisionOverlay.h"
 #include <opencv2/imgcodecs.hpp>
@@ -21,6 +22,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <fstream>
 #include <iomanip>
 #include <iostream>
 #include <thread>
@@ -49,12 +51,31 @@ private:
     PlayerPublicState rival_;
 };
 
+// Verdadeiro se da para criar arquivos na pasta, criando-a se preciso.
+bool canWriteTo(const std::filesystem::path& directory) {
+    std::error_code error;
+    std::filesystem::create_directories(directory, error);
+    const std::filesystem::path probe = directory / ".teste-de-escrita";
+    const bool writable = static_cast<bool>(std::ofstream(probe));
+    std::filesystem::remove(probe, error);
+    return writable;
+}
+
+// Rodando da pasta do codigo, os saves ficam em saves/ ao lado do executavel. Instalado (Arquivos de Programas,
+// AppImage, .app), essa pasta e somente leitura, entao eles vao para a pasta de dados do usuario:
+// %APPDATA%\BirdsCashews\Birds-Cashews no Windows, ~/.local/share/BirdsCashews/Birds-Cashews no Linux e
+// ~/Library/Application Support/BirdsCashews/Birds-Cashews no macOS.
 std::filesystem::path saveDirFor(const GameOptions& options) {
     if (!options.saveDir.empty()) return options.saveDir;
-    char* base = SDL_GetBasePath();
-    const std::filesystem::path path = std::filesystem::path(base ? base : "./") / "saves";
-    SDL_free(base);
-    return path;
+    const std::filesystem::path local = executableDirectory() / "saves";
+    // Gravar dentro de um .app invalida a assinatura dele, mesmo quando a pasta aceita escrita.
+    const bool insideAppBundle = local.string().find(".app/Contents/") != std::string::npos;
+    if (!insideAppBundle && canWriteTo(local)) return local;
+    char* preferred = SDL_GetPrefPath("BirdsCashews", "Birds-Cashews");
+    if (!preferred) return local;
+    const std::filesystem::path user = platform::pathFromUtf8(preferred) / "saves";
+    SDL_free(preferred);
+    return user;
 }
 }
 

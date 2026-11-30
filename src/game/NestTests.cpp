@@ -1,4 +1,5 @@
 #include "game/NestTests.h"
+#include "shared/Platform.h"
 #include "core/TestRun.h"
 #include "game/GameplaySession.h"
 #include "game/NestEconomy.h"
@@ -7,7 +8,6 @@
 #include "game/RivalNests.h"
 #include "input/GestureControls.h"
 #include "shared/LocalAuthority.h"
-#include <unistd.h>
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
@@ -34,7 +34,7 @@ public:
     TempDir() {
         std::error_code error;
         std::random_device random;
-        path_ = fs::temp_directory_path() / ("birds-nest-test-" + std::to_string(::getpid()) + "-" + std::to_string(random()));
+        path_ = fs::temp_directory_path() / ("birds-nest-test-" + std::to_string(platform::processId()) + "-" + std::to_string(std::rand()));
         fs::create_directories(path_, error);
     }
     ~TempDir() {

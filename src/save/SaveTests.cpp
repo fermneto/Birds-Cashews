@@ -1,4 +1,5 @@
 #include "save/SaveTests.h"
+#include "shared/Platform.h"
 #include "core/TestRun.h"
 #include "save/KeyValueFile.h"
 #include "save/ProfileStore.h"
@@ -13,7 +14,6 @@
 #include <set>
 #include <sstream>
 #include <system_error>
-#include <unistd.h>
 
 namespace fs = std::filesystem;
 
@@ -27,7 +27,7 @@ public:
         if (error) root = "/tmp";
         std::random_device random;
         do {
-            path_ = root / ("birds-save-test-" + std::to_string(::getpid()) + "-" + std::to_string(random()));
+            path_ = root / ("birds-save-test-" + std::to_string(platform::processId()) + "-" + std::to_string(std::rand()));
         } while (!fs::create_directory(path_, error) && !error);
     }
     ~TempDir() {

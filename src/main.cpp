@@ -10,13 +10,13 @@
 #include "net/NetTests.h"
 #include "procedural/BirdFactoryTests.h"
 #include "save/SaveTests.h"
+#include "shared/Platform.h"
 #include "shared/ContractTests.h"
 #include "ui/UiTests.h"
 #include "vision/GestureLab.h"
 #include "voice/VoiceDemo.h"
 #include "voice/VoiceTests.h"
 #include <SDL.h>
-#include <unistd.h>
 #include <exception>
 #include <filesystem>
 #include <iostream>
@@ -53,7 +53,7 @@ std::string modelPath() {
 // Os modos de teste do jogo gravam aqui, longe da pasta saves/ real.
 class ScratchSaves {
 public:
-    ScratchSaves() : path_(std::filesystem::temp_directory_path() / ("birds-saves-" + std::to_string(::getpid()))) {}
+    ScratchSaves() : path_(std::filesystem::temp_directory_path() / ("birds-saves-" + std::to_string(platform::processId()))) {}
     ~ScratchSaves() {
         std::error_code error;
         std::filesystem::remove_all(path_, error);

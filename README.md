@@ -7,6 +7,19 @@ mesmo mundo pela rede local e conversam por voz de proximidade.
 A pose do jogador vem do modelo YOLOv8n-pose, executado pelo módulo DNN do OpenCV na CPU. O mundo é desenhado com OpenGL,
 e a janela, o som e o microfone usam SDL2.
 
+## Instalar (sem compilar)
+
+Na página de [Releases](https://github.com/fermneto/Birds-Cashews/releases) há um instalador para cada sistema:
+
+| Sistema | Arquivo | Como abrir |
+|---|---|---|
+| Windows 10/11 (64 bits) | `Birds-Cashews-…-Windows-Instalador.exe` | Execute e siga o assistente. Não pede administrador. Se o SmartScreen avisar, clique em *Mais informações* > *Executar assim mesmo* |
+| Linux (x86_64) | `Birds-Cashews-…-Linux-x86_64.AppImage` | Dê permissão de execução e abra com dois cliques |
+| macOS (Apple Silicon) | `Birds-Cashews-…-macOS-AppleSilicon.dmg` | Arraste para Aplicativos. Na primeira vez: botão direito no app > *Abrir* |
+
+Todas as versões jogam juntas na mesma rede local. Os instaladores são gerados pelo GitHub Actions
+(`.github/workflows/release.yml`) a cada tag `v*`, por exemplo `git tag v1.0.0 && git push origin v1.0.0`.
+
 ## Começo rápido
 
 Em um Linux Ubuntu ou Debian:
@@ -61,6 +74,23 @@ make -j8
 ```
 
 O executável `birds` fica na raiz do repositório. `make clean` apaga a compilação.
+
+### No Windows
+
+Pelo [MSYS2](https://www.msys2.org), no terminal *UCRT64*:
+
+```bash
+pacman -S make mingw-w64-ucrt-x86_64-{gcc,pkgconf,opencv,SDL2,opus,glm}
+make -j8
+./birds.exe --selftest
+```
+
+### No macOS
+
+```bash
+brew install pkg-config opencv sdl2 opus glm
+make -j8
+```
 
 ## Rodar
 

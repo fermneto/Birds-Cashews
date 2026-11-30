@@ -1,0 +1,150 @@
+# Compila o jogo em Linux, Windows e macOS, roda os testes e gera um instalador por sistema.
+# - Em todo push (qualquer branch) e pull request: os instaladores ficam como artefatos da execucao (aba Actions).
+# - Em uma tag v* (ex.: git tag v1.0.0 && git push origin v1.0.0): tambem cria a Release com os tres arquivos.
+name: Builds e instaladores
+
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  VERSION: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '0.0.0-dev' }}
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            make
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-opencv
+            mingw-w64-ucrt-x86_64-SDL2
+            mingw-w64-ucrt-x86_64-opus
+            mingw-w64-ucrt-x86_64-glm
+      - name: Compilar e testar
+        run: |
+          make -j4
+          ./birds.exe --selftest
+      - name: Montar a pasta do jogo
+        run: |
+          rm birds.exe && make GUI=1
+          mkdir -p dist/windows
+          cp birds.exe dist/windows/
+          cp -r assets models dist/windows/
+          # Todas as DLLs do MSYS2 de que o exe depende; o SDL2 pode ser a camada sobre o SDL3.
+          ldd birds.exe | awk '$3 ~ /ucrt64/ {print $3}' | sort -u | xargs -I{} cp {} dist/windows/
+          [ -f /ucrt64/bin/SDL3.dll ] && cp /ucrt64/bin/SDL3.dll dist/windows/ || true
+      - name: Gerar o instalador
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; }
+          $version = "${env:VERSION}".TrimStart('v')
+          & $iscc "/DAppVersion=$version" "/DSourceDir=..\..\dist\windows" packaging\windows\birds.iss
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/*-Windows-Instalador.exe
+
+  linux:
+    runs-on: ubuntu-22.04   # glibc mais antiga: o AppImage roda nas distribuicoes mais novas tambem.
+    steps:
+      - uses: actions/checkout@v4
+      - name: Instalar dependencias
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y g++ make pkg-config libopencv-dev libsdl2-dev libgl-dev libopus-dev libglm-dev xvfb
+      - name: Compilar e testar
+        run: |
+          make -j4
+          xvfb-run -a ./birds --selftest
+      - name: Gerar o AppImage
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: 1
+        run: |
+          version="${VERSION#v}"
+          mkdir -p AppDir/usr/bin
+          cp birds AppDir/usr/bin/
+          cp -r assets models AppDir/usr/bin/
+          cp packaging/icone.png birds-cashews.png
+          wget -q https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
+          chmod +x linuxdeploy-x86_64.AppImage
+          ./linuxdeploy-x86_64.AppImage --appdir AppDir -e AppDir/usr/bin/birds \
+            -d packaging/linux/birds-cashews.desktop -i birds-cashews.png --output appimage
+          mkdir -p dist
+          mv Birds*Cashews*.AppImage "dist/Birds-Cashews-${version}-Linux-x86_64.AppImage"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: dist/*.AppImage
+
+  macos:
+    runs-on: macos-14   # Apple Silicon
+    steps:
+      - uses: actions/checkout@v4
+      - name: Instalar dependencias
+        run: brew install pkg-config opencv sdl2 opus glm dylibbundler
+      - name: Compilar e testar
+        run: |
+          make -j3
+          ./birds --selftest
+      - name: Montar o .app e o .dmg
+        run: |
+          version="${VERSION#v}"
+          app="dist/Birds&Cashews.app"
+          mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$app/Contents/libs"
+          cp birds "$app/Contents/MacOS/"
+          # O SDL aponta SDL_GetBasePath para Contents/Resources dentro de um .app.
+          cp -r assets models "$app/Contents/Resources/"
+          sed "s/VERSAO/${version}/g" packaging/macos/Info.plist > "$app/Contents/Info.plist"
+          mkdir birds.iconset
+          for size in 16 32 64 128 256; do
+            sips -z $size $size packaging/icone.png --out birds.iconset/icon_${size}x${size}.png >/dev/null
+          done
+          iconutil -c icns birds.iconset -o "$app/Contents/Resources/birds.icns"
+          dylibbundler -od -b -x "$app/Contents/MacOS/birds" -d "$app/Contents/libs" -p @executable_path/../libs/
+          # Assinatura ad hoc: o Apple Silicon nao abre executaveis sem nenhuma assinatura.
+          codesign --force --deep --sign - "$app"
+          mkdir dmg && cp -R "$app" dmg/ && ln -s /Applications dmg/Applications
+          hdiutil create -volname "Birds&Cashews" -srcfolder dmg -ov -format UDZO \
+            "dist/Birds-Cashews-${version}-macOS-AppleSilicon.dmg"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: dist/*.dmg
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, linux, macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: instaladores
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: instaladores/*
+          generate_release_notes: true
+          body: |
+            ## Como instalar
+            - **Windows:** baixe `...-Windows-Instalador.exe` e execute. Se o SmartScreen avisar, clique em *Mais informacoes* > *Executar assim mesmo*. Na primeira partida em rede, permita o acesso no Firewall.
+            - **Linux:** baixe o `.AppImage`, de permissao de execucao (botao direito > Propriedades > Permitir executar) e abra com dois cliques.
+            - **macOS (Apple Silicon):** abra o `.dmg` e arraste o jogo para Aplicativos. Na primeira vez, clique com o botao direito no app > *Abrir*, porque ele nao e assinado pela Apple.
+
+            Todas as versoes jogam juntas na mesma rede local.

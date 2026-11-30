@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Birds&Cashews
+Comment=Voe como um passaro com o proprio corpo, pela webcam
+Exec=birds
+Icon=birds-cashews
+Categories=Game;ActionGame;
+Terminal=false

@@ -6,7 +6,13 @@
 #include <fcntl.h>
 #include <fstream>
 #include <system_error>
+#include "shared/Platform.h"
+#ifdef _WIN32
+#include <io.h>
+#include <sys/stat.h>
+#else
 #include <unistd.h>
+#endif
 
 namespace fs = std::filesystem;
 
@@ -28,13 +34,27 @@ NumberKind parseNumber(const std::string& text, int64_t& value) {
 // Nome exclusivo, para duas instancias do jogo nao disputarem o mesmo temporario.
 fs::path temporaryPathFor(const fs::path& path) {
     static std::atomic<unsigned> counter{0};
-    return path.string() + "." + std::to_string(::getpid()) + "." + std::to_string(counter++) + ".tmp";
+    return path.string() + "." + std::to_string(platform::processId()) + "." + std::to_string(counter++) + ".tmp";
+}
+
+// Arquivo novo e exclusivo, so para escrita. Falha se o nome ja existe.
+int createExclusive(const fs::path& path) {
+#ifdef _WIN32
+    return ::_wopen(path.c_str(), _O_WRONLY | _O_CREAT | _O_EXCL | _O_BINARY | _O_NOINHERIT, _S_IREAD | _S_IWRITE);
+#else
+    return ::open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0644);
+#endif
 }
 
 bool writeAll(int file, const std::string& content) {
     size_t written = 0;
     while (written < content.size()) {
+#ifdef _WIN32
+        const auto chunk = static_cast<unsigned>(std::min<size_t>(content.size() - written, 1u << 30));
+        const int count = ::_write(file, content.data() + written, chunk);
+#else
         const ssize_t count = ::write(file, content.data() + written, content.size() - written);
+#endif
         if (count < 0 && errno == EINTR) continue;
         if (count <= 0) return false;
         written += static_cast<size_t>(count);
@@ -42,12 +62,31 @@ bool writeAll(int file, const std::string& content) {
     return true;
 }
 
+bool flushToDisk(int file) {
+#ifdef _WIN32
+    return ::_commit(file) == 0;
+#else
+    return ::fsync(file) == 0;
+#endif
+}
+
+bool closeFile(int file) {
+#ifdef _WIN32
+    return ::_close(file) == 0;
+#else
+    return ::close(file) == 0;
+#endif
+}
+
 // Garante que o rename chegue ao disco. Falhar aqui nao invalida a gravacao ja feita.
-void syncDirectory(const fs::path& directory) {
+// O Windows nao abre pastas como arquivo; la o MoveFileEx do rename ja basta.
+void syncDirectory([[maybe_unused]] const fs::path& directory) {
+#ifndef _WIN32
     const int handle = ::open(directory.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
     if (handle < 0) return;
     ::fsync(handle);
     ::close(handle);
+#endif
 }
 
 // Usa o primeiro nome livre. Esgotadas as copias, somente a ultima e substituida.
@@ -167,10 +206,10 @@ bool writeFileAtomic(const fs::path& path, const std::string& content) {
     fs::create_directories(path.parent_path(), error);
 
     const fs::path temporary = temporaryPathFor(path);
-    const int file = ::open(temporary.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0644);
+    const int file = createExclusive(temporary);
     if (file < 0) return false;
-    bool saved = writeAll(file, content) && ::fsync(file) == 0;
-    saved = ::close(file) == 0 && saved;
+    bool saved = writeAll(file, content) && flushToDisk(file);
+    saved = closeFile(file) && saved;
     if (saved) {
         fs::rename(temporary, path, error);
         saved = !error;

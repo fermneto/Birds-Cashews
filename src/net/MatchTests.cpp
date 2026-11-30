@@ -1,4 +1,6 @@
 #include "net/MatchTests.h"
+#include "net/Socket.h"
+#include "shared/Platform.h"
 #include "ai/NpcEcosystem.h"
 #include "core/NetRehearsal.h"
 #include "core/TestRun.h"
@@ -9,9 +11,6 @@
 #include "net/RemoteTrack.h"
 #include "save/ProfileStore.h"
 #include "voice/VoiceChat.h"
-#include <netinet/in.h>
-#include <sys/socket.h>
-#include <unistd.h>
 #include <algorithm>
 #include <array>
 #include <set>
@@ -33,18 +32,7 @@ constexpr float kDt = 1.0f / 60.0f;
 
 // ---- Montagem de salas reais em loopback, todas na mesma thread ----
 
-uint16_t freePort() {
-    const int fd = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
-    sockaddr_in address{};
-    address.sin_family = AF_INET;
-    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    socklen_t size = sizeof(address);
-    uint16_t port = 0;
-    if (fd >= 0 && bind(fd, reinterpret_cast<const sockaddr*>(&address), size) == 0 &&
-        getsockname(fd, reinterpret_cast<sockaddr*>(&address), &size) == 0) port = ntohs(address.sin_port);
-    if (fd >= 0) close(fd);
-    return port;
-}
+uint16_t freePort() { return net::sock::freeLoopbackPort(); }
 
 struct Host {
     explicit Host(uint16_t port, size_t cashews = 100, std::function<std::optional<glm::vec3>(PlayerId)> perch = {})
@@ -184,8 +172,8 @@ bool survivesNoise(const Bytes& bytes, Decode decode, Valid valid) {
     std::mt19937 random(7);
     for (int round = 0; round < 3000; round++) {
         Bytes noisy = bytes;
-        const int flips = 1 + static_cast<int>(random() % 4);
-        for (int i = 0; i < flips; i++) noisy[2 + random() % (noisy.size() - 2)] = static_cast<uint8_t>(random());
+        const int flips = 1 + static_cast<int>(std::rand() % 4);
+        for (int i = 0; i < flips; i++) noisy[2 + std::rand() % (noisy.size() - 2)] = static_cast<uint8_t>(std::rand());
         if (const auto decoded = decode(noisy); decoded && !valid(*decoded)) return false;
     }
     return true;
@@ -476,7 +464,7 @@ void testInterpolation(TestRun& t) {
     for (double local = latency; local < 6.0 + latency; local += 1.0 / 60.0) {
         while (nextSend <= local - latency) {
             const double jitter = std::uniform_real_distribution<double>(0.0, 0.02)(random);
-            if (random() % 10 != 0)   // Perde um pacote em cada dez.
+            if (std::rand() % 10 != 0)   // Perde um pacote em cada dez.
                 track.push(nextSend, local + jitter, stateAt(1, circleAt(nextSend), circleVelocity(nextSend)));
             nextSend += 0.05;
         }
@@ -667,7 +655,7 @@ void testVoiceRelay(TestRun& t) {
 class TempDir {
 public:
     explicit TempDir(const std::string& name)
-        : path_(std::filesystem::temp_directory_path() / ("birds-match-" + name + "-" + std::to_string(::getpid()))) {
+        : path_(std::filesystem::temp_directory_path() / ("birds-match-" + name + "-" + std::to_string(platform::processId()))) {
         std::filesystem::create_directories(path_);
     }
     ~TempDir() { std::error_code error; std::filesystem::remove_all(path_, error); }
