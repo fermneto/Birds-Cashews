@@ -1,5 +1,5 @@
 #include "ui/Canvas.h"
-#include <opencv2/imgproc.hpp>
+#include "shared/OpenCvCompat.h"
 #include <algorithm>
 #include <cmath>
 #include <vector>

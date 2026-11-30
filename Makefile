@@ -1,17 +1,23 @@
 CXX      := g++
 PACKAGES := sdl2 opus
-OPENCV   := core dnn freetype highgui imgcodecs imgproc videoio
-# Sem um opencv4.pc utilizavel (MSYS2 nao instala; o do Homebrew pode exigir pacotes ausentes), os caminhos
-# sao montados a partir da pasta onde o SDL2 esta instalado, que ja vem no formato que o compilador entende.
-ifeq ($(shell pkg-config --exists opencv4 && echo sim),sim)
-    PACKAGES += opencv4
+# OpenCV 4 ou 5: as distribuicoes mais novas (Homebrew, MSYS2, Arch) ja trazem o 5, com pacote opencv5.
+# So os modulos que o jogo usa sao ligados; o .pc de algumas distribuicoes lista todos, inclusive os que exigem Qt.
+# Sem nenhum .pc utilizavel (o MSYS2 nao instala), os caminhos saem da pasta onde o SDL2 esta instalado,
+# que ja vem no formato que o compilador entende.
+OPENCV_PC := $(firstword $(foreach v,opencv4 opencv5,$(shell pkg-config --exists $(v) && echo $(v))))
+ifneq ($(OPENCV_PC),)
+    OPENCV_CFLAGS := $(shell pkg-config --cflags $(OPENCV_PC))
+    OPENCV_LIBDIR := $(shell pkg-config --libs-only-L $(OPENCV_PC))
 else
-    PREFIX          := $(shell pkg-config --variable=prefix sdl2)
-    CXXFLAGS_OPENCV := -I$(PREFIX)/include/opencv4
-    LDLIBS_OPENCV   := -L$(PREFIX)/lib $(addprefix -lopencv_,$(OPENCV))
+    PREFIX        := $(shell pkg-config --variable=prefix sdl2)
+    OPENCV_CFLAGS := -I$(firstword $(wildcard $(PREFIX)/include/opencv5 $(PREFIX)/include/opencv4) $(PREFIX)/include/opencv4)
+    OPENCV_LIBDIR := -L$(PREFIX)/lib
 endif
-CXXFLAGS := -std=c++17 -O2 -Wall -Wextra -Isrc $(shell pkg-config --cflags $(PACKAGES)) $(CXXFLAGS_OPENCV)
-LDLIBS   := $(shell pkg-config --libs $(PACKAGES)) $(LDLIBS_OPENCV)
+OPENCV := core dnn freetype highgui imgcodecs imgproc videoio
+# No OpenCV 5, boundingRect, moments e getRotationMatrix2D ficam no modulo geometry.
+OPENCV += $(if $(findstring opencv5,$(OPENCV_PC) $(OPENCV_CFLAGS)),geometry)
+CXXFLAGS := -std=c++17 -O2 -Wall -Wextra -Isrc $(shell pkg-config --cflags $(PACKAGES)) $(OPENCV_CFLAGS)
+LDLIBS   := $(shell pkg-config --libs $(PACKAGES)) $(OPENCV_LIBDIR) $(addprefix -lopencv_,$(OPENCV))
 EXE      := birds
 
 # Linux usa o pacote gl; Windows (MSYS2/MinGW) e macOS ligam o OpenGL e a rede de outro jeito.

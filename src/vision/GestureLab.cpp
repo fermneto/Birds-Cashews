@@ -5,7 +5,7 @@
 #include "core/TestRun.h"
 #include "entity/FlightModel.h"
 #include <opencv2/highgui.hpp>
-#include <opencv2/imgproc.hpp>
+#include "shared/OpenCvCompat.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
