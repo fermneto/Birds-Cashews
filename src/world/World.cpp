@@ -60,10 +60,13 @@ MeshBuilder World::buildCloudMesh() const {
     MeshBuilder mesh;
     Rng rng(seed_ ^ 0xC10Du);
     for (int i = 0; i < 30; i++) {
-        const glm::vec3 center(rng.range(-2000.0f, 2000.0f), rng.range(480.0f, 640.0f), rng.range(-2000.0f, 2000.0f));
+        // Um sorteio por declaracao, na ordem do GCC (z, y, x): o C++ nao define a ordem dos argumentos.
+        const float cz = rng.range(-2000.0f, 2000.0f), cy = rng.range(480.0f, 640.0f), cx = rng.range(-2000.0f, 2000.0f);
+        const glm::vec3 center(cx, cy, cz);
         const int puffs = rng.range(5, 9);
         for (int p = 0; p < puffs; p++) {
-            const glm::vec3 offset(rng.range(-110.0f, 110.0f), rng.range(-4.0f, 6.0f), rng.range(-55.0f, 55.0f));
+            const float oz = rng.range(-55.0f, 55.0f), oy = rng.range(-4.0f, 6.0f), ox = rng.range(-110.0f, 110.0f);
+            const glm::vec3 offset(ox, oy, oz);
             mesh.blob(center + offset, rng.range(30.0f, 62.0f), glm::vec3(1.0f), rng, 1, 0.12f, 0.38f);
         }
     }

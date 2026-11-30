@@ -1,4 +1,6 @@
 #include "net/MatchTests.h"
+#include "net/Socket.h"
+#include "shared/Platform.h"
 #include "ai/NpcEcosystem.h"
 #include "core/NetRehearsal.h"
 #include "core/TestRun.h"
@@ -9,9 +11,6 @@
 #include "net/RemoteTrack.h"
 #include "save/ProfileStore.h"
 #include "voice/VoiceChat.h"
-#include <netinet/in.h>
-#include <sys/socket.h>
-#include <unistd.h>
 #include <algorithm>
 #include <array>
 #include <set>
@@ -33,18 +32,7 @@ constexpr float kDt = 1.0f / 60.0f;
 
 // ---- Montagem de salas reais em loopback, todas na mesma thread ----
 
-uint16_t freePort() {
-    const int fd = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
-    sockaddr_in address{};
-    address.sin_family = AF_INET;
-    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    socklen_t size = sizeof(address);
-    uint16_t port = 0;
-    if (fd >= 0 && bind(fd, reinterpret_cast<const sockaddr*>(&address), size) == 0 &&
-        getsockname(fd, reinterpret_cast<sockaddr*>(&address), &size) == 0) port = ntohs(address.sin_port);
-    if (fd >= 0) close(fd);
-    return port;
-}
+uint16_t freePort() { return net::sock::freeLoopbackPort(); }
 
 struct Host {
     explicit Host(uint16_t port, size_t cashews = 100, std::function<std::optional<glm::vec3>(PlayerId)> perch = {})
@@ -184,8 +172,8 @@ bool survivesNoise(const Bytes& bytes, Decode decode, Valid valid) {
     std::mt19937 random(7);
     for (int round = 0; round < 3000; round++) {
         Bytes noisy = bytes;
-        const int flips = 1 + static_cast<int>(random() % 4);
-        for (int i = 0; i < flips; i++) noisy[2 + random() % (noisy.size() - 2)] = static_cast<uint8_t>(random());
+        const int flips = 1 + static_cast<int>(std::rand() % 4);
+        for (int i = 0; i < flips; i++) noisy[2 + std::rand() % (noisy.size() - 2)] = static_cast<uint8_t>(std::rand());
         if (const auto decoded = decode(noisy); decoded && !valid(*decoded)) return false;
     }
     return true;
@@ -476,7 +464,7 @@ void testInterpolation(TestRun& t) {
     for (double local = latency; local < 6.0 + latency; local += 1.0 / 60.0) {
         while (nextSend <= local - latency) {
             const double jitter = std::uniform_real_distribution<double>(0.0, 0.02)(random);
-            if (random() % 10 != 0)   // Perde um pacote em cada dez.
+            if (std::rand() % 10 != 0)   // Perde um pacote em cada dez.
                 track.push(nextSend, local + jitter, stateAt(1, circleAt(nextSend), circleVelocity(nextSend)));
             nextSend += 0.05;
         }
@@ -519,7 +507,7 @@ void testSnapshotFlow(TestRun& t) {
     for (uint32_t i = 0; i < 9; i++)
         npcs.push_back({i * 3u + 1, {i * 10.0f, 30, 0}, 0.2f, 0, 0, FlightMode::Glide, static_cast<uint8_t>(i % 8), i == 4});
 
-    double maxJump = 0, error = 1e9;
+    double maxJump = 0, error = 1e9, previousClock = 0;
     glm::vec3 previous(0);
     bool seenHost = false;
     for (int frame = 0; frame < 120; frame++) {
@@ -532,8 +520,12 @@ void testSnapshotFlow(TestRun& t) {
         room.step();
         for (const PlayerPublicState& p : a.authority->players()) {
             if (p.id != 0) continue;
-            if (seenHost) maxJump = std::max<double>(maxJump, glm::length(p.position - previous) - 33.0 / 60.0);
+            // O host anda ate 33 m/s. O desconto usa o tempo que passou de verdade no relogio do cliente,
+            // nao 1/60 s fixo: numa maquina lenta (CI do macOS) um quadro pode durar bem mais.
+            const double elapsed = a.authority->clock() - previousClock;
+            if (seenHost) maxJump = std::max<double>(maxJump, glm::length(p.position - previous) - 33.0 * std::max(elapsed, 1.0 / 60.0));
             previous = p.position;
+            previousClock = a.authority->clock();
             seenHost = true;
             error = glm::length(p.position - circleAt(room.host.authority->clock() - kInterpolationDelay));
         }
@@ -667,7 +659,7 @@ void testVoiceRelay(TestRun& t) {
 class TempDir {
 public:
     explicit TempDir(const std::string& name)
-        : path_(std::filesystem::temp_directory_path() / ("birds-match-" + name + "-" + std::to_string(::getpid()))) {
+        : path_(std::filesystem::temp_directory_path() / ("birds-match-" + name + "-" + std::to_string(platform::processId()))) {
         std::filesystem::create_directories(path_);
     }
     ~TempDir() { std::error_code error; std::filesystem::remove_all(path_, error); }
@@ -706,10 +698,18 @@ void testSimulatedMatch(TestRun& t) {
         guest.step(kDt);
         std::this_thread::sleep_for(300us);
     }
-    for (int frame = 0; frame < 20; frame++) {
+    const auto hostSeesPerched = [&] {
+        for (const PlayerPublicState& p : host.authority().players())
+            if (p.id == 1) return glm::length(p.position - nest.perch) < 1.0f && p.carried == 0 &&
+                                  p.birdSeed == guest.session().profile()->birdSeed();
+        return false;
+    };
+    // Espera a ultima posicao do cliente chegar ao host. Em maquina lenta (CI do macOS) isso leva mais
+    // que os 6 ms de antes; o limite de 300 quadros so evita travar se o estado nunca chegar.
+    for (int frame = 0; frame < 300 && (frame < 20 || !hostSeesPerched()); frame++) {
         room.host.authority->update(kDt);
         client.authority->update(kDt);
-        std::this_thread::sleep_for(300us);
+        std::this_thread::sleep_for(frame < 20 ? 300us : 2ms);
         host.step(kDt);
         guest.step(kDt);
     }
@@ -727,12 +727,7 @@ void testSimulatedMatch(TestRun& t) {
     bool sameField = true;
     for (CashewId id = 0; id < spots.size(); id++) sameField = sameField && host.field().isActive(id) == guest.field().isActive(id);
     t.check("partida: os cajus ficam iguais nos dois computadores", sameField && !host.field().isActive(0));
-    t.check("partida: o host ve o cliente pousado no proprio ninho", [&] {
-        for (const PlayerPublicState& p : host.authority().players())
-            if (p.id == 1) return glm::length(p.position - nest.perch) < 1.0f && p.carried == 0 &&
-                                  p.birdSeed == guest.session().profile()->birdSeed();
-        return false;
-    }());
+    t.check("partida: o host ve o cliente pousado no proprio ninho", hostSeesPerched());
     t.check("partida: o ninho do cliente nao e o do host", host.session().nest().tree != guest.session().nest().tree);
 }
 

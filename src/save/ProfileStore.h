@@ -26,5 +26,8 @@ public:
     bool save(const Profile& profile);
 
 private:
+    // Caminho do arquivo do perfil; renomeia o arquivo do formato antigo, se for ele que existir.
+    std::filesystem::path pathFor(const std::string& name) const;
+
     std::filesystem::path directory_;
 };

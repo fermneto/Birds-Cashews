@@ -329,7 +329,9 @@ NpcEcosystem::NpcEcosystem(const World& world, uint32_t seed) : world_(world) {
             const auto& tree = world.trees()[guardedTree_];
             bird.position = perchOn(guardedTree_, bird.radius) + glm::vec3(tree.reach() * 0.55f, 14.0f, 0);
         } else {
-            bird.position = bird.home + glm::vec3(rng.range(-16.0f, 16.0f), rng.range(-5.0f, 5.0f), rng.range(-13.0f, 13.0f));
+            // Um sorteio por linha, na ordem do GCC (z, y, x): o C++ nao define a ordem dos argumentos.
+            const float z = rng.range(-13.0f, 13.0f), y = rng.range(-5.0f, 5.0f), x = rng.range(-16.0f, 16.0f);
+            bird.position = bird.home + glm::vec3(x, y, z);
         }
         for (int pass = 0; pass < 2; ++pass) world_.resolve(bird.position, bird.radius);
     }

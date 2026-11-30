@@ -1,13 +1,11 @@
 #include "net/NetTests.h"
 #include "core/TestRun.h"
+#include "net/Socket.h"
 #include "net/UdpSession.h"
 #include <array>
 #include <atomic>
 #include <chrono>
-#include <netinet/in.h>
-#include <sys/socket.h>
 #include <thread>
-#include <unistd.h>
 #include <utility>
 
 namespace {
@@ -25,16 +23,10 @@ std::string endpoint(uint16_t port) { return "127.0.0.1:" + std::to_string(port)
 
 class TestSocket {
 public:
-    TestSocket() : fd_(socket(AF_INET, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0)) {
-        if (fd_ < 0) return;
-        auto address = loopback(0);
-        socklen_t size = sizeof(address);
-        if (bind(fd_, reinterpret_cast<const sockaddr*>(&address), size) == 0 &&
-            getsockname(fd_, reinterpret_cast<sockaddr*>(&address), &size) == 0) {
-            port = ntohs(address.sin_port);
-        }
+    TestSocket() : fd_(net::sock::openUdp()) {
+        if (fd_ != net::sock::kInvalid && net::sock::bindTo(fd_, loopback(0))) port = net::sock::localPort(fd_);
     }
-    ~TestSocket() { if (fd_ >= 0) close(fd_); }
+    ~TestSocket() { net::sock::close(fd_); }
     TestSocket(const TestSocket&) = delete;
     TestSocket& operator=(const TestSocket&) = delete;
 
@@ -42,9 +34,8 @@ public:
         if (disconnected) return;
         std::array<uint8_t, 2048> bytes{};
         sockaddr_in source{};
-        socklen_t size = sizeof(source);
         for (int i = 0; i < 16; ++i) {
-            const auto n = recvfrom(fd_, bytes.data(), bytes.size(), 0, reinterpret_cast<sockaddr*>(&source), &size);
+            const long n = net::sock::receiveFrom(fd_, bytes.data(), bytes.size(), source);
             if (n < 0) break;
             const bool fromHost = source.sin_port == host.sin_port;
             if (!fromHost) client_ = source;
@@ -54,7 +45,7 @@ public:
                 auto& count = fromHost ? droppedHost : droppedClient;
                 if (count.fetch_add(1) == 0) continue;
             }
-            sendto(fd_, bytes.data(), n, 0, reinterpret_cast<const sockaddr*>(&target), sizeof(target));
+            net::sock::sendTo(fd_, bytes.data(), static_cast<size_t>(n), target);
         }
     }
 
@@ -64,7 +55,7 @@ public:
     std::atomic<int> droppedHost{0}, droppedClient{0};
 
 private:
-    int fd_;
+    net::sock::Handle fd_;
     sockaddr_in client_{};
 };
 

@@ -1,0 +1,200 @@
+# Compila o jogo em Linux, Windows e macOS, roda os testes e gera um instalador por sistema.
+# - Em todo push (qualquer branch) e pull request: os instaladores ficam como artefatos da execucao (aba Actions).
+# - Em uma tag v* (ex.: git tag v1.0.0 && git push origin v1.0.0): tambem cria a Release com os tres arquivos.
+name: Builds e instaladores
+
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  VERSION: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '0.0.0-dev' }}
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            make
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-opencv
+            mingw-w64-ucrt-x86_64-SDL2
+            mingw-w64-ucrt-x86_64-opus
+            mingw-w64-ucrt-x86_64-glm
+            mingw-w64-ucrt-x86_64-qt6-base
+      # O highgui do OpenCV no MSYS2 depende do Qt6, que o pacman trata como opcional; sem ele o exe nem abre.
+      - name: Compilar e testar
+        run: |
+          make -j4
+          ./birds.exe --selftest
+      - name: Montar a pasta do jogo
+        run: |
+          rm birds.exe && make GUI=1
+          mkdir -p dist/windows
+          cp birds.exe dist/windows/
+          cp -r assets models dist/windows/
+          # Todas as DLLs do MSYS2 de que o exe depende; o SDL2 pode ser a camada sobre o SDL3.
+          ldd birds.exe | awk '$3 ~ /ucrt64/ {print $3}' | sort -u | xargs -I{} cp {} dist/windows/
+          [ -f /ucrt64/bin/SDL3.dll ] && cp /ucrt64/bin/SDL3.dll dist/windows/ || true
+      - name: Testar o pacote fora do MSYS2
+        shell: pwsh
+        run: |
+          # PATH so com o Windows: qualquer DLL esquecida no pacote faz o exe falhar aqui.
+          $env:PATH = "C:\Windows\System32;C:\Windows"
+          Copy-Item -Recurse dist\windows $env:RUNNER_TEMP\birds-teste
+          $p = Start-Process -FilePath "$env:RUNNER_TEMP\birds-teste\birds.exe" -ArgumentList "--selftest" -Wait -PassThru -NoNewWindow
+          if ($p.ExitCode -ne 0) { throw ("birds.exe empacotado falhou: 0x{0:X8}" -f $p.ExitCode) }
+      - name: Gerar o instalador
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; }
+          $version = "${env:VERSION}".TrimStart('v')
+          & $iscc "/DAppVersion=$version" "/DSourceDir=..\..\dist\windows" packaging\windows\birds.iss
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/*-Windows-Instalador.exe
+
+  linux:
+    runs-on: ubuntu-22.04   # glibc mais antiga: o AppImage roda nas distribuicoes mais novas tambem.
+    steps:
+      - uses: actions/checkout@v5
+      - name: Instalar dependencias
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y g++ make pkg-config libopencv-dev libsdl2-dev libgl-dev libopus-dev libglm-dev xvfb
+      - name: Compilar e testar
+        run: |
+          make -j4
+          xvfb-run -a ./birds --selftest
+      - name: Gerar o AppImage
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: 1
+        run: |
+          version="${VERSION#v}"
+          mkdir -p AppDir/usr/bin
+          cp birds AppDir/usr/bin/
+          cp -r assets models AppDir/usr/bin/
+          cp packaging/icone.png birds-cashews.png
+          wget -q https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
+          chmod +x linuxdeploy-x86_64.AppImage
+          ./linuxdeploy-x86_64.AppImage --appdir AppDir -e AppDir/usr/bin/birds \
+            -d packaging/linux/birds-cashews.desktop -i birds-cashews.png --output appimage
+          mkdir -p dist
+          mv Birds*Cashews*.AppImage "dist/Birds-Cashews-${version}-Linux-x86_64.AppImage"
+          # O AppImage final, como o jogador vai abrir, tambem passa nos testes.
+          xvfb-run -a "dist/Birds-Cashews-${version}-Linux-x86_64.AppImage" --selftest
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: dist/*.AppImage
+
+  macos:
+    runs-on: macos-15   # Apple Silicon
+    steps:
+      - uses: actions/checkout@v5
+      - name: Instalar dependencias
+        run: brew install pkg-config opencv sdl2 sdl3 opus glm dylibbundler
+      - name: Compilar e testar
+        run: |
+          make -j3
+          ./birds --selftest
+      - name: Montar o .app e o .dmg
+        run: |
+          version="${VERSION#v}"
+          app="dist/Birds&Cashews.app"
+          mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$app/Contents/libs"
+          cp birds "$app/Contents/MacOS/"
+          # O SDL aponta SDL_GetBasePath para Contents/Resources dentro de um .app.
+          cp -r assets models "$app/Contents/Resources/"
+          sed "s/VERSAO/${version}/g" packaging/macos/Info.plist > "$app/Contents/Info.plist"
+          mkdir birds.iconset
+          for size in 16 32 64 128 256; do
+            sips -z $size $size packaging/icone.png --out birds.iconset/icon_${size}x${size}.png >/dev/null
+          done
+          iconutil -c icns birds.iconset -o "$app/Contents/Resources/birds.icns"
+          dylibbundler -od -b -x "$app/Contents/MacOS/birds" -d "$app/Contents/libs" -p @executable_path/../libs/
+          # O SDL2 do Homebrew e o sdl2-compat, que carrega o SDL3 em tempo de execucao (dlopen): o dylibbundler
+          # nao o enxerga. Sem ele, o app abre um alerta "SDL3 nao encontrado" e fica parado antes do main.
+          # O sdl2-compat procura @loader_path/libSDL3.dylib (sem o .0), por isso o link abaixo e obrigatorio.
+          sdl3="$(brew --prefix sdl3)/lib/libSDL3.0.dylib"
+          cp "$sdl3" "$app/Contents/libs/libSDL3.0.dylib"
+          chmod +w "$app/Contents/libs/libSDL3.0.dylib"
+          install_name_tool -id @executable_path/../libs/libSDL3.0.dylib "$app/Contents/libs/libSDL3.0.dylib"
+          ln -sf libSDL3.0.dylib "$app/Contents/libs/libSDL3.dylib"
+          # O dylibbundler repete o LC_RPATH em libs que ja tinham um (libtbb, OpenEXR), e o dyld do
+          # macOS 15 recusa abrir biblioteca com rpath duplicado: fica so uma copia de cada.
+          for f in "$app/Contents/MacOS/birds" "$app"/Contents/libs/*.dylib; do
+            rpaths() { otool -l "$f" | awk '/cmd LC_RPATH/{getline; getline; print $2}'; }
+            rpaths | sort | uniq -d | while read -r r; do
+              n=$(rpaths | grep -cxF "$r")
+              for ((i = 1; i < n; i++)); do install_name_tool -delete_rpath "$r" "$f"; done
+            done
+            # Rpaths que apontam para o Homebrew fariam @rpath achar uma segunda copia da lib fora do app.
+            rpaths | grep -E "^(/opt/homebrew|/usr/local)" | while read -r r; do install_name_tool -delete_rpath "$r" "$f"; done
+          done
+          # Assinatura ad hoc: o Apple Silicon nao abre executaveis sem nenhuma assinatura.
+          codesign --force --deep --sign - "$app"
+          # Nenhuma biblioteca do app pode apontar para o Homebrew, que nao existe no Mac do jogador.
+          if otool -L "$app/Contents/MacOS/birds" "$app"/Contents/libs/*.dylib | grep -E "/opt/homebrew|/usr/local/(opt|Cellar)"; then
+            echo "dependencia fora do app"; exit 1
+          fi
+          # Abre o binario do app (os testes completos ja rodaram acima) e confere quais bibliotecas o dyld
+          # carregou de verdade: todas tem de vir de dentro do .app. Se travar, mostra a pilha antes de matar.
+          DYLD_PRINT_LIBRARIES=1 "$app/Contents/MacOS/birds" --help > ajuda.txt 2> dyld.txt &
+          pid=$!
+          for i in $(seq 30); do kill -0 $pid 2>/dev/null || break; sleep 1; done
+          falhou=0
+          if kill -0 $pid 2>/dev/null; then
+            echo "O app travou ao abrir. Pilha:"; sample $pid 3 2>&1 | grep -vE "^\s*$" | head -120
+            kill -9 $pid; falhou=1
+          fi
+          echo "Bibliotecas carregadas de fora do app e do sistema:"
+          grep -vE "Birds&Cashews.app|/usr/lib/|/System/" dyld.txt | head -40
+          if grep -qE "/opt/homebrew|/usr/local" dyld.txt; then falhou=1; fi
+          head -3 ajuda.txt
+          [ "$falhou" = 0 ]
+          mkdir dmg && cp -R "$app" dmg/ && ln -s /Applications dmg/Applications
+          hdiutil create -volname "Birds&Cashews" -srcfolder dmg -ov -format UDZO \
+            "dist/Birds-Cashews-${version}-macOS-AppleSilicon.dmg"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: dist/*.dmg
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, linux, macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: instaladores
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: instaladores/*
+          generate_release_notes: true
+          body: |
+            ## Como instalar
+            - **Windows:** baixe `...-Windows-Instalador.exe` e execute. Se o SmartScreen avisar, clique em *Mais informacoes* > *Executar assim mesmo*. Na primeira partida em rede, permita o acesso no Firewall.
+            - **Linux:** baixe o `.AppImage`, de permissao de execucao (botao direito > Propriedades > Permitir executar) e abra com dois cliques.
+            - **macOS (Apple Silicon):** abra o `.dmg` e arraste o jogo para Aplicativos. Na primeira vez, clique com o botao direito no app > *Abrir*, porque ele nao e assinado pela Apple.
+
+            Todas as versoes jogam juntas na mesma rede local.

@@ -1,5 +1,5 @@
 #include "ui/Canvas.h"
-#include <opencv2/imgproc.hpp>
+#include "shared/OpenCvCompat.h"
 #include <algorithm>
 #include <cmath>
 #include <vector>
@@ -122,7 +122,7 @@ void Canvas::outline(const cv::Rect& area, cv::Scalar color, int thickness, int 
         uchar* out = pixels_.ptr<uchar>(y) + visible.x * 4;
         for (int x = visible.x; x < visible.x + visible.width; x++, out += 4) {
             const float outer = cornerCoverage(x, y, area, radius);
-            const float hole = inner.contains({x, y}) ? cornerCoverage(x, y, inner, innerRadius) : 0.0f;
+            const float hole = inner.contains(cv::Point(x, y)) ? cornerCoverage(x, y, inner, innerRadius) : 0.0f;
             const int a = static_cast<int>(255.0f * std::max(outer - hole, 0.0f) + 0.5f);
             if (a == 0) continue;
             const uchar in[4] = {static_cast<uchar>(div255(static_cast<int>(color[0]) * a)),

@@ -1,4 +1,6 @@
 #include "events/WhaleTests.h"
+#include "shared/Platform.h"
+#include "net/Socket.h"
 #include "core/TestRun.h"
 #include "events/BoundaryWhale.h"
 #include "events/WhaleGate.h"
@@ -7,9 +9,6 @@
 #include "net/ClientAuthority.h"
 #include "net/HostAuthority.h"
 #include "shared/LocalAuthority.h"
-#include <netinet/in.h>
-#include <sys/socket.h>
-#include <unistd.h>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -42,7 +41,7 @@ public:
     TempDir() {
         std::error_code error;
         std::random_device random;
-        path_ = fs::temp_directory_path() / ("birds-whale-test-" + std::to_string(::getpid()) + "-" + std::to_string(random()));
+        path_ = fs::temp_directory_path() / ("birds-whale-test-" + std::to_string(platform::processId()) + "-" + std::to_string(std::rand()));
         fs::create_directories(path_, error);
     }
     ~TempDir() {
@@ -380,18 +379,7 @@ void testSpitEverywhere(TestRun& t, const World& world) {
 
 // ---- Rede: host autoritativo e clientes animando a mesma baleia ----
 
-uint16_t freePort() {
-    const int fd = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
-    sockaddr_in address{};
-    address.sin_family = AF_INET;
-    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    socklen_t size = sizeof(address);
-    uint16_t port = 0;
-    if (fd >= 0 && bind(fd, reinterpret_cast<const sockaddr*>(&address), size) == 0 &&
-        getsockname(fd, reinterpret_cast<sockaddr*>(&address), &size) == 0) port = ntohs(address.sin_port);
-    if (fd >= 0) close(fd);
-    return port;
-}
+uint16_t freePort() { return net::sock::freeLoopbackPort(); }
 
 // Um computador da sala: autoridade, o proprio passaro e a baleia que ele ve.
 struct Peer {

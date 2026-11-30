@@ -1,5 +1,5 @@
 #include "ui/TextPainter.h"
-#include <opencv2/imgproc.hpp>
+#include "shared/OpenCvCompat.h"
 #include <algorithm>
 #include <sstream>
 
@@ -64,7 +64,7 @@ TextPainter::Sprite TextPainter::render(const std::string& text, const TextStyle
     cv::extractChannel(canvas, coverage, 0);
     if (border > 0) {
         // Sombra deslocada para baixo e desfocada: separa o texto do cenario sem contorno pesado.
-        const cv::Mat shift = (cv::Mat_<double>(2, 3) << 1, 0, 0, 0, 1, std::max(1, style.size / 18));
+        const cv::Matx23d shift(1, 0, 0, 0, 1, std::max(1, style.size / 18));
         cv::warpAffine(coverage, halo, shift, coverage.size());
         cv::GaussianBlur(halo, halo, cv::Size(), border * 0.55);
         halo.convertTo(halo, CV_8UC1, 1.7);

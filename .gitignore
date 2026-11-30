@@ -3,3 +3,7 @@ birds
 *.o
 saves/
 record.txt
+dist/
+AppDir/
+*.AppImage
+birds.exe

@@ -1,5 +1,6 @@
 #include "ui/UiAssets.h"
 #include "ui/Canvas.h"
+#include "shared/Platform.h"
 #include <SDL.h>
 #include <opencv2/imgcodecs.hpp>
 #include <opencv2/imgproc.hpp>
@@ -25,7 +26,7 @@ const OptionKeyword kKeywords[] = {
 
 std::filesystem::path executableDirectory() {
     char* base = SDL_GetBasePath();
-    const std::filesystem::path path = base ? base : "./";
+    const std::filesystem::path path = platform::pathFromUtf8(base ? base : "./");
     SDL_free(base);
     return path;
 }

@@ -2,6 +2,7 @@
 #include "core/TestRun.h"
 #include "shared/BirdFactory.h"
 #include "world/Rng.h"
+#include "world/World.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -74,6 +75,28 @@ uint64_t genomeSignature(uint32_t seed) {
     for (const glm::vec3& color : t.colors) { mix(color.r); mix(color.g); mix(color.b); }
     return hash;
 }
+// Assinatura do mundo em inteiros (arvores, colisao da copa, ilha e nuvens), arredondada ao centimetro.
+// Se mudar entre compiladores ou sistemas, jogadores na mesma sala veriam mundos diferentes.
+uint64_t worldSignature(uint32_t seed) {
+    const World world(seed);
+    uint64_t hash = 1469598103934665603ULL;
+    const auto mix = [&](float value) {
+        hash ^= static_cast<uint64_t>(static_cast<int64_t>(std::lround(value * 100.0f)));
+        hash *= 1099511628211ULL;
+    };
+    const auto mixPoint = [&](const glm::vec3& p) { mix(p.x); mix(p.y); mix(p.z); };
+    for (const CashewTree& tree : world.trees()) {
+        mixPoint(tree.base());
+        mix(tree.height()); mix(tree.trunkRadius()); mix(tree.reach());
+        for (const SphereCollider& sphere : tree.canopy()) { mixPoint(sphere.center); mix(sphere.radius); }
+    }
+    mixPoint(world.spawnPoint());
+    for (const MeshBuilder& mesh : {world.buildMesh(), world.buildCloudMesh()}) {
+        mix(static_cast<float>(mesh.vertices().size()));
+        for (size_t i = 0; i < mesh.vertices().size(); i += 97) mixPoint(mesh.vertices()[i].position);
+    }
+    return hash;
+}
 }
 
 int runBirdFactorySelfTest() {
@@ -102,6 +125,10 @@ int runBirdFactorySelfTest() {
     for (uint32_t seed : seeds) stable &= genomeSignature(seed) == genomeSignature(seed);
     run.check("passaro procedural: genoma igual ao de referencia (mesma semente, mesmo passaro em qualquer PC)",
               stable && genomeSignature(42) == 13778815140951925231ULL);
+    const uint64_t world = worldSignature(20261207);
+    std::printf("       assinatura do mundo: %llu\n", static_cast<unsigned long long>(world));
+    run.check("mundo procedural: igual ao de referencia (mesma semente, mesma ilha em qualquer PC)",
+              world == 18432103373374423269ULL);
 
     // Diversidade medida em 300 sementes, como chegariam dos jogadores e dos NPCs.
     constexpr int kSamples = 300;

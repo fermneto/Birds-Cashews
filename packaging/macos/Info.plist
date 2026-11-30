@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key>
+    <string>Birds&amp;Cashews</string>
+    <key>CFBundleDisplayName</key>
+    <string>Birds&amp;Cashews</string>
+    <key>CFBundleIdentifier</key>
+    <string>io.github.fermneto.birds-cashews</string>
+    <key>CFBundleExecutable</key>
+    <string>birds</string>
+    <key>CFBundleIconFile</key>
+    <string>birds.icns</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>VERSAO</string>
+    <key>CFBundleVersion</key>
+    <string>VERSAO</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>12.0</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <!-- Sem estas duas chaves o macOS bloqueia a webcam e o microfone sem perguntar. -->
+    <key>NSCameraUsageDescription</key>
+    <string>O Birds&amp;Cashews usa a webcam para ler seus movimentos e controlar o passaro.</string>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>O Birds&amp;Cashews usa o microfone para a voz de proximidade com os outros jogadores.</string>
+    <!-- Hospedar e entrar em salas na rede local. -->
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>O Birds&amp;Cashews procura e hospeda salas de jogo na sua rede local.</string>
+</dict>
+</plist>

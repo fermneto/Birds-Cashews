@@ -1,4 +1,5 @@
 #include "ui/UiTests.h"
+#include "shared/Platform.h"
 #include "entity/PlayerBird.h"
 #include "ui/BirdChorus.h"
 #include "ui/UiTheme.h"
@@ -7,7 +8,6 @@
 #include "ui/UiShowcase.h"
 #include <opencv2/imgcodecs.hpp>
 #include <opencv2/imgproc.hpp>
-#include <unistd.h>
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
@@ -19,7 +19,7 @@ namespace {
 class TempDir {
 public:
     explicit TempDir(const std::string& name)
-        : path_(fs::temp_directory_path() / ("birds_ui_" + name + "_" + std::to_string(getpid()))) {
+        : path_(fs::temp_directory_path() / ("birds_ui_" + name + "_" + std::to_string(platform::processId()))) {
         fs::remove_all(path_);
         fs::create_directories(path_);
     }
@@ -722,7 +722,7 @@ void testSounds(TestRun& t) {
         SoundManager missing;
         missing.play(GameplayFeedback::RecordBeaten);
         t.check("som: sem dispositivo o jogo continua", !missing.hasDevice());
-        unsetenv("SDL_AUDIODRIVER");
+        platform::unsetEnvironment("SDL_AUDIODRIVER");
     }
     for (int i = 0; i < static_cast<int>(UiSound::Count); i++) {
         const std::vector<int16_t> samples = SoundManager::synthesize(static_cast<UiSound>(i));
