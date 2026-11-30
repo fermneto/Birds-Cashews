@@ -21,6 +21,7 @@
 #endif
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 
 namespace net::sock {
 
@@ -47,6 +48,11 @@ long receiveFrom(Handle socket, void* bytes, size_t capacity, sockaddr_in& from)
 
 // Verdadeiro para 127.x e para qualquer IPv4 das interfaces deste computador.
 bool isThisMachine(uint32_t networkOrderAddress);
+
+// Endereco de broadcast de cada rede local ativa (ex.: 192.168.0.255), em ordem de rede.
+// O 255.255.255.255 sai so pela interface preferida do sistema; no Windows ela costuma ser
+// um adaptador virtual (WSL, Hyper-V, VirtualBox, VPN) e a procura nunca chega no Wi-Fi.
+std::vector<uint32_t> broadcastAddresses();
 
 // Porta UDP livre em 127.0.0.1, para os testes subirem salas sem colidir.
 uint16_t freeLoopbackPort();

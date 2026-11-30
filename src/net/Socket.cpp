@@ -12,8 +12,10 @@
 #include <fcntl.h>
 #include <ifaddrs.h>
 #include <sys/uio.h>
+#include <net/if.h>
 #include <unistd.h>
 #endif
+#include <algorithm>
 
 namespace net::sock {
 namespace {
@@ -158,6 +160,49 @@ bool isThisMachine(uint32_t networkOrderAddress) {
     freeifaddrs(list);
     return found;
 #endif
+}
+
+std::vector<uint32_t> broadcastAddresses() {
+    std::vector<uint32_t> result;
+    const auto add = [&](uint32_t networkOrder) {
+        if (std::find(result.begin(), result.end(), networkOrder) == result.end()) result.push_back(networkOrder);
+    };
+#ifdef _WIN32
+    ULONG size = 16 * 1024;
+    std::vector<unsigned char> storage;
+    const ULONG flags = GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER;
+    ULONG status = ERROR_BUFFER_OVERFLOW;
+    for (int attempt = 0; attempt < 3 && status == ERROR_BUFFER_OVERFLOW; ++attempt) {
+        storage.resize(size);
+        status = GetAdaptersAddresses(AF_INET, flags, nullptr,
+                                      reinterpret_cast<IP_ADAPTER_ADDRESSES*>(storage.data()), &size);
+    }
+    if (status != NO_ERROR) return result;
+    for (auto* adapter = reinterpret_cast<const IP_ADAPTER_ADDRESSES*>(storage.data()); adapter; adapter = adapter->Next) {
+        if (adapter->OperStatus != IfOperStatusUp || adapter->IfType == IF_TYPE_SOFTWARE_LOOPBACK) continue;
+        for (auto* unicast = adapter->FirstUnicastAddress; unicast; unicast = unicast->Next) {
+            const sockaddr* address = unicast->Address.lpSockaddr;
+            const unsigned prefix = unicast->OnLinkPrefixLength;
+            if (!address || address->sa_family != AF_INET || prefix == 0 || prefix >= 31) continue;
+            const uint32_t host = ntohl(reinterpret_cast<const sockaddr_in*>(address)->sin_addr.s_addr);
+            if ((host >> 24) == 127 || (host >> 16) == 0xA9FE) continue;   // Loopback e 169.254 (sem DHCP).
+            add(htonl(host | (0xFFFFFFFFu >> prefix)));
+        }
+    }
+#else
+    ifaddrs* list = nullptr;
+    if (getifaddrs(&list) != 0) return result;
+    for (const ifaddrs* item = list; item; item = item->ifa_next) {
+        if (!item->ifa_addr || item->ifa_addr->sa_family != AF_INET || !item->ifa_netmask) continue;
+        if (!(item->ifa_flags & IFF_UP) || !(item->ifa_flags & IFF_BROADCAST) || (item->ifa_flags & IFF_LOOPBACK)) continue;
+        const uint32_t host = ntohl(reinterpret_cast<const sockaddr_in*>(item->ifa_addr)->sin_addr.s_addr);
+        const uint32_t mask = ntohl(reinterpret_cast<const sockaddr_in*>(item->ifa_netmask)->sin_addr.s_addr);
+        if (mask == 0 || (host >> 16) == 0xA9FE) continue;
+        add(htonl(host | ~mask));
+    }
+    freeifaddrs(list);
+#endif
+    return result;
 }
 
 uint16_t freeLoopbackPort() {
