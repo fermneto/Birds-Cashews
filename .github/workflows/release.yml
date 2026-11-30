@@ -145,7 +145,10 @@ jobs:
           if otool -L "$app/Contents/MacOS/birds" "$app"/Contents/libs/*.dylib | grep -E "/opt/homebrew|/usr/local/(opt|Cellar)"; then
             echo "dependencia fora do app"; exit 1
           fi
-          "$app/Contents/MacOS/birds" --selftest
+          # Abrir o binario do app carrega todas as bibliotecas (o dyld falha na hora se faltar alguma).
+          # Os testes completos ja rodaram acima: aqui, dentro de um .app, o teste de voz abriria o microfone
+          # e o macOS ficaria esperando para sempre o clique na permissao.
+          perl -e 'alarm 60; exec @ARGV' "$app/Contents/MacOS/birds" --help
           mkdir dmg && cp -R "$app" dmg/ && ln -s /Applications dmg/Applications
           hdiutil create -volname "Birds&Cashews" -srcfolder dmg -ov -format UDZO \
             "dist/Birds-Cashews-${version}-macOS-AppleSilicon.dmg"
