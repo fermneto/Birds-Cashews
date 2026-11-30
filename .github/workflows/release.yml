@@ -132,12 +132,12 @@ jobs:
           dylibbundler -od -b -x "$app/Contents/MacOS/birds" -d "$app/Contents/libs" -p @executable_path/../libs/
           # O SDL2 do Homebrew e o sdl2-compat, que carrega o SDL3 em tempo de execucao (dlopen): o dylibbundler
           # nao o enxerga. Sem ele, o app abre um alerta "SDL3 nao encontrado" e fica parado antes do main.
+          # O sdl2-compat procura @loader_path/libSDL3.dylib (sem o .0), por isso o link abaixo e obrigatorio.
           sdl3="$(brew --prefix sdl3)/lib/libSDL3.0.dylib"
           cp "$sdl3" "$app/Contents/libs/libSDL3.0.dylib"
           chmod +w "$app/Contents/libs/libSDL3.0.dylib"
           install_name_tool -id @executable_path/../libs/libSDL3.0.dylib "$app/Contents/libs/libSDL3.0.dylib"
           ln -sf libSDL3.0.dylib "$app/Contents/libs/libSDL3.dylib"
-          echo "Onde o sdl2-compat procura o SDL3:"; strings "$app/Contents/libs/libSDL2-2.0.0.dylib" | grep -iE "sdl3.*(dylib|framework)|loader_path|executable_path" | sort -u
           # O dylibbundler repete o LC_RPATH em libs que ja tinham um (libtbb, OpenEXR), e o dyld do
           # macOS 15 recusa abrir biblioteca com rpath duplicado: fica so uma copia de cada.
           for f in "$app/Contents/MacOS/birds" "$app"/Contents/libs/*.dylib; do
