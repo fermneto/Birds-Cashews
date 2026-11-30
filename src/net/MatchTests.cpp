@@ -507,7 +507,7 @@ void testSnapshotFlow(TestRun& t) {
     for (uint32_t i = 0; i < 9; i++)
         npcs.push_back({i * 3u + 1, {i * 10.0f, 30, 0}, 0.2f, 0, 0, FlightMode::Glide, static_cast<uint8_t>(i % 8), i == 4});
 
-    double maxJump = 0, error = 1e9;
+    double maxJump = 0, error = 1e9, previousClock = 0;
     glm::vec3 previous(0);
     bool seenHost = false;
     for (int frame = 0; frame < 120; frame++) {
@@ -520,8 +520,12 @@ void testSnapshotFlow(TestRun& t) {
         room.step();
         for (const PlayerPublicState& p : a.authority->players()) {
             if (p.id != 0) continue;
-            if (seenHost) maxJump = std::max<double>(maxJump, glm::length(p.position - previous) - 33.0 / 60.0);
+            // O host anda ate 33 m/s. O desconto usa o tempo que passou de verdade no relogio do cliente,
+            // nao 1/60 s fixo: numa maquina lenta (CI do macOS) um quadro pode durar bem mais.
+            const double elapsed = a.authority->clock() - previousClock;
+            if (seenHost) maxJump = std::max<double>(maxJump, glm::length(p.position - previous) - 33.0 * std::max(elapsed, 1.0 / 60.0));
             previous = p.position;
+            previousClock = a.authority->clock();
             seenHost = true;
             error = glm::length(p.position - circleAt(room.host.authority->clock() - kInterpolationDelay));
         }
