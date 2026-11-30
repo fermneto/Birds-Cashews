@@ -36,19 +36,12 @@ jobs:
             mingw-w64-ucrt-x86_64-SDL2
             mingw-w64-ucrt-x86_64-opus
             mingw-w64-ucrt-x86_64-glm
-            mingw-w64-ucrt-x86_64-ntldd
+            mingw-w64-ucrt-x86_64-qt6-base
+      # O highgui do OpenCV no MSYS2 depende do Qt6, que o pacman trata como opcional; sem ele o exe nem abre.
       - name: Compilar e testar
         run: |
           make -j4
-      - name: Diagnostico do exe (temporario)
-        continue-on-error: true
-        run: |
-          ntldd -R birds.exe | grep -viE "Windows\\System32|api-ms-win|ext-ms-win" | head -80
-          echo "--- de onde vem cada DLL fora do MSYS2:"
-          ntldd -R birds.exe | grep -iE "=>" | grep -viE "ucrt64|System32|api-ms|ext-ms" | head -20
-          powershell -NoProfile -Command '$p = Start-Process -FilePath .\birds.exe -ArgumentList "--help" -NoNewWindow -Wait -PassThru; "codigo: 0x{0:X8}" -f $p.ExitCode'
-      - name: Testar
-        run: ./birds.exe --selftest
+          ./birds.exe --selftest
       - name: Montar a pasta do jogo
         run: |
           rm birds.exe && make GUI=1
