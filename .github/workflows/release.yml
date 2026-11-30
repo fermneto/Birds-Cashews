@@ -130,6 +130,15 @@ jobs:
           done
           iconutil -c icns birds.iconset -o "$app/Contents/Resources/birds.icns"
           dylibbundler -od -b -x "$app/Contents/MacOS/birds" -d "$app/Contents/libs" -p @executable_path/../libs/
+          # O dylibbundler repete o LC_RPATH em libs que ja tinham um (libtbb, OpenEXR), e o dyld do
+          # macOS 15 recusa abrir biblioteca com rpath duplicado: fica so uma copia de cada.
+          for f in "$app/Contents/MacOS/birds" "$app"/Contents/libs/*.dylib; do
+            rpaths() { otool -l "$f" | awk '/cmd LC_RPATH/{getline; getline; print $2}'; }
+            rpaths | sort | uniq -d | while read -r r; do
+              n=$(rpaths | grep -cxF "$r")
+              for ((i = 1; i < n; i++)); do install_name_tool -delete_rpath "$r" "$f"; done
+            done
+          done
           # Assinatura ad hoc: o Apple Silicon nao abre executaveis sem nenhuma assinatura.
           codesign --force --deep --sign - "$app"
           # Nenhuma biblioteca do app pode apontar para o Homebrew, que nao existe no Mac do jogador.
