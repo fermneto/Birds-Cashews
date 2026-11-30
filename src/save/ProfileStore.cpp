@@ -8,6 +8,10 @@ namespace {
 const char* const kFormat = "perfil";
 constexpr int kVersion = 1;
 const char* const kExtension = ".perfil";
+// O Windows limita o caminho inteiro a 260 caracteres. Um nome de 64 bytes acentuados viraria 192 caracteres
+// codificados; acima deste tamanho o arquivo passa a ser nomeado por um hash, e o nome fica so dentro dele.
+constexpr size_t kMaxEncodedStem = 64;
+const char* const kHashedPrefix = "%h";   // encodeName nunca gera "%h": depois de % sempre vem hexadecimal.
 
 const std::array<const char*, kBirdUpgradeCount> kBirdKeys = {
     "passaro.velocidade", "passaro.agilidade", "passaro.carga", "passaro.alcance"};
@@ -34,6 +38,20 @@ std::string encodeName(const std::string& name) {
         }
     }
     return encoded;
+}
+
+std::string hashedStem(const std::string& name) {
+    static const char* const digits = "0123456789abcdef";
+    uint64_t hash = 1469598103934665603ULL;
+    for (const char c : name) hash = (hash ^ static_cast<unsigned char>(c)) * 1099511628211ULL;
+    std::string stem = kHashedPrefix;
+    for (int shift = 60; shift >= 0; shift -= 4) stem += digits[(hash >> shift) & 15];
+    return stem;
+}
+
+std::string stemFor(const std::string& name) {
+    std::string encoded = encodeName(name);
+    return encoded.size() <= kMaxEncodedStem ? encoded : hashedStem(name);
 }
 
 int hexValue(char c) {
@@ -109,13 +127,25 @@ ProfileStore::ProfileStore(const fs::path& baseDir) : directory_(baseDir / "perf
 }
 
 std::string ProfileStore::fileNameFor(const std::string& name) {
-    return isValidProfileName(name) ? encodeName(name) + kExtension : "";
+    return isValidProfileName(name) ? stemFor(name) + kExtension : "";
+}
+
+fs::path ProfileStore::pathFor(const std::string& name) const {
+    const std::string fileName = fileNameFor(name);
+    if (fileName.empty()) return {};
+    const fs::path path = directory_ / fileName;
+    // Saves antigos usavam sempre o nome codificado, mesmo longo: passam para o nome novo no primeiro uso.
+    const fs::path legacy = directory_ / (encodeName(name) + kExtension);
+    std::error_code error;
+    if (legacy != path && !fs::exists(fs::symlink_status(path, error)) && fs::exists(fs::symlink_status(legacy, error)))
+        fs::rename(legacy, path, error);
+    return path;
 }
 
 bool ProfileStore::exists(const std::string& name) const {
-    const std::string fileName = fileNameFor(name);
+    const fs::path path = pathFor(name);
     std::error_code error;
-    return !fileName.empty() && fs::exists(fs::symlink_status(directory_ / fileName, error));
+    return !path.empty() && fs::exists(fs::symlink_status(path, error));
 }
 
 std::vector<std::string> ProfileStore::list() const {
@@ -125,10 +155,18 @@ std::vector<std::string> ProfileStore::list() const {
     for (; !error && entry != fs::directory_iterator(); entry.increment(error)) {
         std::error_code statusError;
         if (!entry->is_regular_file(statusError) || entry->path().extension() != kExtension) continue;
-        const std::string name = decodeName(entry->path().stem().string());
+        const std::string stem = entry->path().stem().string();
+        std::string name = decodeName(stem);
+        if (name.empty() && stem.rfind(kHashedPrefix, 0) == 0) {
+            // Nome longo: o arquivo so tem o hash, entao o nome vem de dentro dele.
+            KeyValueReader reader(readSaveFile(entry->path()).text, kFormat, kVersion);
+            name = reader.text("nome", "");
+            if (fileNameFor(name) != entry->path().filename().string()) name.clear();
+        }
         if (!name.empty()) names.push_back(name);
     }
     std::sort(names.begin(), names.end());
+    names.erase(std::unique(names.begin(), names.end()), names.end());   // Antigo e novo lado a lado.
     return names;
 }
 
@@ -141,9 +179,9 @@ std::optional<Profile> ProfileStore::create(const std::string& name, uint32_t bi
 
 std::optional<Profile> ProfileStore::load(const std::string& name, LoadStatus* status) const {
     if (status) *status = LoadStatus::Missing;
-    const std::string fileName = fileNameFor(name);
-    if (fileName.empty()) return std::nullopt;
-    const SaveFileContent content = readSaveFile(directory_ / fileName);
+    const fs::path path = pathFor(name);
+    if (path.empty()) return std::nullopt;
+    const SaveFileContent content = readSaveFile(path);
     if (!content.exists) return std::nullopt;
 
     bool valid = false;
@@ -153,12 +191,12 @@ std::optional<Profile> ProfileStore::load(const std::string& name, LoadStatus* s
 }
 
 bool ProfileStore::save(const Profile& profile) {
-    const std::string fileName = fileNameFor(profile.name());
-    if (fileName.empty()) return false;
+    const fs::path path = pathFor(profile.name());
+    if (path.empty()) return false;
     const auto isValid = [&](const std::string& text) {
         bool valid = false;
         decodeProfile(text, profile.name(), valid);
         return valid;
     };
-    return replaceSaveFile(directory_ / fileName, encodeProfile(profile), isValid);
+    return replaceSaveFile(path, encodeProfile(profile), isValid);
 }

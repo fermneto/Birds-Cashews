@@ -216,6 +216,40 @@ void testDangerousNames(TestRun& run, const TempDir& temp) {
     run.check("nomes: listagem devolve os nomes originais",
               std::set<std::string>(listed.begin(), listed.end()) ==
                   std::set<std::string>(dangerous.begin(), dangerous.end()));
+
+    // Pior caso: 64 bytes que viram %xx cada. O arquivo precisa caber no limite de caminho do Windows.
+    std::string accented;
+    while (accented.size() + 2 <= kMaxProfileNameBytes) accented += "\xc3\xa3";   // "ã" em UTF-8
+    const std::string longest(kMaxProfileNameBytes, '*');
+    run.check("nomes: arquivo curto mesmo para o nome mais longo (limite de caminho do Windows)",
+              ProfileStore::fileNameFor(longest).size() <= 80 && ProfileStore::fileNameFor(accented).size() <= 80 &&
+                  ProfileStore::fileNameFor(longest) != ProfileStore::fileNameFor(accented));
+    const auto accentedProfile = store.create(accented, 777);
+    const auto accentedLoaded = store.load(accented);
+    const std::vector<std::string> withAccented = store.list();
+    run.check("nomes: nome longo acentuado salva, carrega e aparece na lista",
+              accentedProfile && accentedLoaded && accentedLoaded->name() == accented &&
+                  std::count(withAccented.begin(), withAccented.end(), accented) == 1);
+
+#ifndef _WIN32
+    // Saves antigos (Linux/macOS) gravavam o nome longo inteiro no arquivo: continuam abrindo.
+    {
+        TempDir legacyTemp;
+        ProfileStore legacyStore(legacyTemp.path());
+        const std::string oldName(40, '#');
+        legacyStore.create(oldName, 4242);
+        std::string oldFile;
+        for (int i = 0; i < 40; i++) oldFile += "%23";
+        fs::rename(legacyTemp.path() / "perfis" / ProfileStore::fileNameFor(oldName),
+                   legacyTemp.path() / "perfis" / (oldFile + ".perfil"));
+        const std::vector<std::string> before = legacyStore.list();
+        const auto migrated = legacyStore.load(oldName);
+        run.check("nomes: save antigo com nome longo continua abrindo",
+                  before.size() == 1 && before[0] == oldName && migrated && migrated->birdSeed() == 4242 &&
+                      fs::exists(legacyTemp.path() / "perfis" / ProfileStore::fileNameFor(oldName)) &&
+                      countFiles(legacyTemp.path() / "perfis") == 1);
+    }
+#endif
 }
 
 void testNameCollisions(TestRun& run, const TempDir& temp) {
