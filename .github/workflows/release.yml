@@ -138,6 +138,8 @@ jobs:
               n=$(rpaths | grep -cxF "$r")
               for ((i = 1; i < n; i++)); do install_name_tool -delete_rpath "$r" "$f"; done
             done
+            # Rpaths que apontam para o Homebrew fariam @rpath achar uma segunda copia da lib fora do app.
+            rpaths | grep -E "^(/opt/homebrew|/usr/local)" | while read -r r; do install_name_tool -delete_rpath "$r" "$f"; done
           done
           # Assinatura ad hoc: o Apple Silicon nao abre executaveis sem nenhuma assinatura.
           codesign --force --deep --sign - "$app"
@@ -145,10 +147,21 @@ jobs:
           if otool -L "$app/Contents/MacOS/birds" "$app"/Contents/libs/*.dylib | grep -E "/opt/homebrew|/usr/local/(opt|Cellar)"; then
             echo "dependencia fora do app"; exit 1
           fi
-          # Abrir o binario do app carrega todas as bibliotecas (o dyld falha na hora se faltar alguma).
-          # Os testes completos ja rodaram acima: aqui, dentro de um .app, o teste de voz abriria o microfone
-          # e o macOS ficaria esperando para sempre o clique na permissao.
-          perl -e 'alarm 60; exec @ARGV' "$app/Contents/MacOS/birds" --help
+          # Abre o binario do app (os testes completos ja rodaram acima) e confere quais bibliotecas o dyld
+          # carregou de verdade: todas tem de vir de dentro do .app. Se travar, mostra a pilha antes de matar.
+          DYLD_PRINT_LIBRARIES=1 "$app/Contents/MacOS/birds" --help > ajuda.txt 2> dyld.txt &
+          pid=$!
+          for i in $(seq 30); do kill -0 $pid 2>/dev/null || break; sleep 1; done
+          falhou=0
+          if kill -0 $pid 2>/dev/null; then
+            echo "O app travou ao abrir. Pilha:"; sample $pid 3 2>&1 | grep -vE "^\s*$" | head -120
+            kill -9 $pid; falhou=1
+          fi
+          echo "Bibliotecas carregadas de fora do app e do sistema:"
+          grep -vE "Birds&Cashews.app|/usr/lib/|/System/" dyld.txt | head -40
+          if grep -qE "/opt/homebrew|/usr/local" dyld.txt; then falhou=1; fi
+          head -3 ajuda.txt
+          [ "$falhou" = 0 ]
           mkdir dmg && cp -R "$app" dmg/ && ln -s /Applications dmg/Applications
           hdiutil create -volname "Birds&Cashews" -srcfolder dmg -ov -format UDZO \
             "dist/Birds-Cashews-${version}-macOS-AppleSilicon.dmg"
