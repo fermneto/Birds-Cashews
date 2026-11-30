@@ -51,6 +51,14 @@ jobs:
           # Todas as DLLs do MSYS2 de que o exe depende; o SDL2 pode ser a camada sobre o SDL3.
           ldd birds.exe | awk '$3 ~ /ucrt64/ {print $3}' | sort -u | xargs -I{} cp {} dist/windows/
           [ -f /ucrt64/bin/SDL3.dll ] && cp /ucrt64/bin/SDL3.dll dist/windows/ || true
+      - name: Testar o pacote fora do MSYS2
+        shell: pwsh
+        run: |
+          # PATH so com o Windows: qualquer DLL esquecida no pacote faz o exe falhar aqui.
+          $env:PATH = "C:\Windows\System32;C:\Windows"
+          Copy-Item -Recurse dist\windows $env:RUNNER_TEMP\birds-teste
+          $p = Start-Process -FilePath "$env:RUNNER_TEMP\birds-teste\birds.exe" -ArgumentList "--selftest" -Wait -PassThru -NoNewWindow
+          if ($p.ExitCode -ne 0) { throw ("birds.exe empacotado falhou: 0x{0:X8}" -f $p.ExitCode) }
       - name: Gerar o instalador
         shell: pwsh
         run: |
@@ -90,6 +98,8 @@ jobs:
             -d packaging/linux/birds-cashews.desktop -i birds-cashews.png --output appimage
           mkdir -p dist
           mv Birds*Cashews*.AppImage "dist/Birds-Cashews-${version}-Linux-x86_64.AppImage"
+          # O AppImage final, como o jogador vai abrir, tambem passa nos testes.
+          xvfb-run -a "dist/Birds-Cashews-${version}-Linux-x86_64.AppImage" --selftest
       - uses: actions/upload-artifact@v4
         with:
           name: linux
@@ -122,6 +132,11 @@ jobs:
           dylibbundler -od -b -x "$app/Contents/MacOS/birds" -d "$app/Contents/libs" -p @executable_path/../libs/
           # Assinatura ad hoc: o Apple Silicon nao abre executaveis sem nenhuma assinatura.
           codesign --force --deep --sign - "$app"
+          # Nenhuma biblioteca do app pode apontar para o Homebrew, que nao existe no Mac do jogador.
+          if otool -L "$app/Contents/MacOS/birds" "$app"/Contents/libs/*.dylib | grep -E "/opt/homebrew|/usr/local/(opt|Cellar)"; then
+            echo "dependencia fora do app"; exit 1
+          fi
+          "$app/Contents/MacOS/birds" --selftest
           mkdir dmg && cp -R "$app" dmg/ && ln -s /Applications dmg/Applications
           hdiutil create -volname "Birds&Cashews" -srcfolder dmg -ov -format UDZO \
             "dist/Birds-Cashews-${version}-macOS-AppleSilicon.dmg"
