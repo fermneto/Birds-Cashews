@@ -47,7 +47,7 @@ abaixo.
 
 O jogo está completo e validado. Voo pelo corpo, cajus, ninho, upgrades, menus, record, NPCs, multiplayer, voz, roubo
 de ninhos, colisão em mergulho e cajus caindo no mundo estão na `main` e foram testados com janela, webcam, som e dois
-computadores em rede. Falta só o diagrama UML de classes. A situação de cada tarefa está em
+computadores em rede. O diagrama UML de classes está em [`docs/DIAGRAMA_CLASSES.md`](docs/DIAGRAMA_CLASSES.md). A situação de cada tarefa está em
 [`docs/DIVISAO_TRABALHO.md`](docs/DIVISAO_TRABALHO.md).
 
 ## Dependências
@@ -255,7 +255,7 @@ código 0 quando tudo passa.
 | [`docs/RESULTADOS_TESTE_REDE.md`](docs/RESULTADOS_TESTE_REDE.md) | Resultados dos testes de rede já feitos |
 | [`docs/CREDITOS.md`](docs/CREDITOS.md) | Créditos e licenças de terceiros |
 | [`docs/USO_DE_IA.md`](docs/USO_DE_IA.md) | Onde a IA foi usada no desenvolvimento e no jogo |
-| Diagrama UML de classes | Em produção, depois da arquitetura final |
+| [`docs/DIAGRAMA_CLASSES.md`](docs/DIAGRAMA_CLASSES.md) | Diagrama UML de classes, geral e por módulo |
 
 ## Créditos e licenças
 
