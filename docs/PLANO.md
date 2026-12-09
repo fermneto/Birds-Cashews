@@ -255,7 +255,7 @@ host envia o estado 20 vezes por segundo e os clientes interpolam os outros pás
 
 | # | Requisito | Como será atendido | Situação |
 |---|---|---|---|
-| 1 | Diagrama UML de classes | `docs/uml_classes.png`, gerado a partir da arquitetura final | Em produção |
+| 1 | Diagrama UML de classes | [`DIAGRAMA_CLASSES.md`](DIAGRAMA_CLASSES.md) e `docs/uml_classes.png`, gerados a partir da arquitetura final | Atendido |
 | 2 | Bastante métodos | Classes pequenas por módulo | Atendido |
 | 3 | Rodar até sair, com menu | Menu principal: hospedar, entrar, calibrar, perfil, sair | Atendido |
 | 4 | Pontuação, record e arquivo | Seção 3.4, com `record.txt` | Atendido |
@@ -279,7 +279,7 @@ As tarefas, os responsáveis e as dependências estão em [`DIVISAO_TRABALHO.md`
 | **M3** Multiplayer | Salas de até 6 jogadores, roubo e mergulho, testados entre computadores | Nada |
 | **M4** Pássaros | Gerador, ecossistema e NPCs em rede | Nada |
 | **M5** Voz | Voz por proximidade com Doppler e redução de ruído | Nada |
-| **M6** Fechamento | Teste integrado feito. README, créditos e uso de IA escritos | Diagrama UML |
+| **M6** Fechamento | Teste integrado feito. README, créditos, uso de IA e diagrama UML escritos | Nada |
 
 Se o prazo apertar, os cortes seguem esta ordem: filtro de voz, caçadores, alarme e cofre do ninho, sons de ambiente.
 
@@ -300,4 +300,4 @@ Se o prazo apertar, os cortes seguem esta ordem: filtro de voz, caçadores, alar
 O tema "Outro" foi aprovado pelo professor. O jogo integrado, a N5 e os testes de rede entre computadores já foram
 validados (ver [`RESULTADOS_TESTE_REDE.md`](RESULTADOS_TESTE_REDE.md)).
 
-1. Produzir o diagrama UML. O README, os [créditos](CREDITOS.md) e o [uso de IA](USO_DE_IA.md) já estão escritos.
+Nenhuma. O README, os [créditos](CREDITOS.md), o [uso de IA](USO_DE_IA.md) e o [diagrama de classes](DIAGRAMA_CLASSES.md) já estão escritos.

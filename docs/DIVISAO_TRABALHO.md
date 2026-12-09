@@ -27,7 +27,7 @@ As seções 1 a 10 abaixo registram a divisão original entre os dois, mantida c
 | D5 Voz por proximidade | **Neto** | **Concluída** | PRs #11 e #13 | Nada |
 | D6 NPCs em rede | **Neto** | **Concluída** | PRs #12 e #13 | Nada |
 | F1 Teste integrado | Neto | **Concluída** | Nenhum | Nada |
-| F2 Documentos | Neto | Em andamento | `main` (branch `neto/docs-publico` já mesclada) | Diagrama UML |
+| F2 Documentos | Neto e Daniel | **Concluída** | `main`; diagrama em [`DIAGRAMA_CLASSES.md`](DIAGRAMA_CLASSES.md) | Nada |
 
 ### O que foi validado no jogo integrado
 
@@ -44,7 +44,7 @@ Além dos testes automáticos, a experiência real foi conferida com janela, web
 
 ### Próximos passos
 
-1. **F2:** diagrama UML de classes, agora que a arquitetura está fechada.
+Nenhum: o diagrama UML de classes, última pendência da F2, está em [`DIAGRAMA_CLASSES.md`](DIAGRAMA_CLASSES.md).
 
 ## 1. Resumo
 
